@@ -34,13 +34,16 @@
 //!
 //! ## 1. Build the bridge
 //!
-//! You must say how to run a closure on your UI's main thread (see
-//! [Threading](#threading)). For a headless build, pass `|task| task()`.
+//! For a headless build (no real UI) use [`GuiBridge::headless`]. To bind the
+//! bridge to a real toolkit, use [`GuiBridge::builder`] and say how to post a
+//! closure onto your UI's main thread; that closure is later handed the host
+//! context `&mut Cx` (e.g. gpui's `&mut App`) so main-thread work can reach
+//! real widgets (see [Threading](#threading)).
 //!
 //! ```
 //! use purview::GuiBridge;
 //!
-//! let (bridge, app) = GuiBridge::builder(|task| task())
+//! let (bridge, app) = GuiBridge::headless()
 //!     .instructions_append("This is an order-management app.")
 //!     .build();
 //! # let _ = (bridge, app);
@@ -55,7 +58,7 @@
 //!
 //! ```
 //! # use purview::{ActionError, GuiBridge, Severity, on_ui};
-//! # let (bridge, app) = GuiBridge::builder(|task| task()).build();
+//! # let (bridge, app) = GuiBridge::headless().build();
 //! let win = app.open("Order");
 //! win.set_summary("Editing order #12345");
 //! let form = win
@@ -108,7 +111,7 @@
 //! never blocked; dropping the handle (or calling `.stop()`) shuts it down.
 //!
 //! ```no_run
-//! # let (bridge, app) = purview::GuiBridge::builder(|task| task()).build();
+//! # let (bridge, app) = purview::GuiBridge::headless().build();
 //! let running = bridge.spawn_stdio(); // or bridge.spawn_http("127.0.0.1:8931")
 //! // run your GUI event loop here; keep `running` alive for its lifetime.
 //! # let _ = (app, running);
@@ -120,6 +123,7 @@
 //! ```no_run
 //! # async fn run(bridge: purview::GuiBridge) -> Result<(), purview::ServeError> {
 //! bridge.serve_stdio().await // or bridge.serve_http("127.0.0.1:8931").await
+//! //
 //! # }
 //! ```
 //!
@@ -132,22 +136,32 @@
 //!   block handles are `Send + Sync + Clone` and may be called from any thread;
 //!   they never block on the runtime.
 //! - **Callbacks run on tokio.** To touch real widgets, hop to the main thread
-//!   with `app.ui().`[`run`](Ui::run)`(|| { … }).await`, or write the whole
-//!   action as `on_ui(|p| { … })`.
+//!   with `app.ui().`[`run`](Ui::run)`(|cx| { … }).await`, or write the whole
+//!   action as `on_ui(|p, cx| { … })`. Both hand your closure the host context
+//!   `&mut Cx`.
 //! - **Register the hop once** as the [`GuiBridge::builder`] argument: it
-//!   marshals a `Box<dyn FnOnce() + Send>` onto your framework's main loop
-//!   (gpui `foreground_executor`, egui repaint queue, Slint
-//!   `invoke_from_event_loop`, GTK `glib::idle_add`, Qt signal/slot, …). No GUI
-//!   toolkit is linked by this crate.
+//!   marshals a `Box<dyn FnOnce(&mut Cx) + Send>` onto your framework's main
+//!   loop, where it is later run with the host context. The context type `Cx`
+//!   is whatever your toolkit hands out on the main thread and need not be
+//!   `Send` (e.g. gpui's `App`, which is `!Send`):
+//!   - **gpui** — post over a channel; a `cx.spawn` loop drains it and runs
+//!     each closure via `AsyncApp::update(|app| …)`, so `Cx = App`.
+//!   - **Slint** — `slint::invoke_from_event_loop`; reach widgets via a weak
+//!     handle inside the closure.
+//!   - **GTK** — `glib::idle_add`; **egui** — enqueue and drain on repaint.
+//!
+//!   No GUI toolkit is linked by this crate.
 //!
 //! # Handler forms
 //!
-//! [`ActionBuilder::on`] takes one of two explicit forms:
+//! [`ActionBuilder::on`] takes one of three explicit forms:
 //!
-//! - [`on_ui`]`(|p| { … })` — the closure runs entirely on the main thread
-//!   (pure-UI work).
+//! - [`on_ui`]`(|p| { … })` — runs on the main thread; pure-UI logic that does
+//!   not need the host context.
+//! - [`on_ui`]`(|p, cx| { … })` — runs on the main thread and receives the host
+//!   context `&mut Cx` (e.g. gpui's `&mut App`) to drive real widgets.
 //! - `|p| async move { … }` — runs on tokio for async business logic; reach the
-//!   UI thread inside with `app.ui().run(|| …).await`.
+//!   UI thread inside with `app.ui().run(|cx| …).await`.
 //!
 //! The parameter `p` is the tool's arguments, typed via
 //! [`ActionBuilder::params`] (defaulting to [`NoArgs`] when there are none).
@@ -167,7 +181,7 @@ mod state;
 mod ui;
 
 pub use crate::{
-    action::{AsyncMarker, IntoActionHandler, NoArgs, RegisteredHandler, UiMarker},
+    action::{AsyncMarker, IntoActionHandler, NoArgs, RegisteredHandler, UiCtxMarker, UiMarker},
     block::{Block, Field, Severity},
     builder::{GuiBridge, GuiBridgeBuilder, RunningBridge},
     error::{ActionError, ErrorCode, FieldError, ServeError},

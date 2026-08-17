@@ -36,17 +36,19 @@ tokio::task_local! {
     pub(crate) static OPENED: RefCell<Vec<String>>;
 }
 
-/// The shared core: window state plus the machinery around it.
-pub(crate) struct Inner {
+/// The shared core: window state plus the machinery around it. `Cx` is the host
+/// main-thread context (defaults to `()`); it is carried solely by `ui`, so
+/// `Inner<Cx>` is `Send + Sync` regardless of whether `Cx` is.
+pub(crate) struct Inner<Cx = ()> {
     pub state: Mutex<AppState>,
     pub op_lock: tokio::sync::Mutex<()>,
     pub dirty_tx: UnboundedSender<()>,
-    pub ui: Ui,
+    pub ui: Ui<Cx>,
     pub broadcaster: Broadcaster,
     pub instructions: String,
 }
 
-impl Inner {
+impl<Cx> Inner<Cx> {
     pub(crate) fn signal_dirty(&self) {
         // Unbounded send from any thread; the notifier task coalesces.
         let _ = self.dirty_tx.send(());
@@ -69,14 +71,23 @@ impl Inner {
 }
 
 /// Application handle for opening windows and reading the snapshot. Cheap to
-/// clone; safe to keep on any thread.
-#[derive(Clone)]
-pub struct AppHandle {
-    inner: Weak<Inner>,
+/// clone; safe to keep on any thread. `Cx` is the host main-thread context
+/// (defaults to `()`).
+pub struct AppHandle<Cx = ()> {
+    inner: Weak<Inner<Cx>>,
 }
 
-impl AppHandle {
-    pub(crate) fn new(inner: &Arc<Inner>) -> Self {
+// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
+impl<Cx> Clone for AppHandle<Cx> {
+    fn clone(&self) -> Self {
+        AppHandle {
+            inner: self.inner.clone(),
+        }
+    }
+}
+
+impl<Cx> AppHandle<Cx> {
+    pub(crate) fn new(inner: &Arc<Inner<Cx>>) -> Self {
         AppHandle {
             inner: Arc::downgrade(inner),
         }
@@ -84,15 +95,15 @@ impl AppHandle {
 
     /// Upgrade to a strong core reference (used by tests).
     #[cfg(test)]
-    pub(crate) fn inner_arc(&self) -> Option<Arc<Inner>> {
+    pub(crate) fn inner_arc(&self) -> Option<Arc<Inner<Cx>>> {
         self.inner.upgrade()
     }
 
     /// The main-thread proxy (see [`Ui`]).
-    pub fn ui(&self) -> Ui {
+    pub fn ui(&self) -> Ui<Cx> {
         match self.inner.upgrade() {
             Some(inner) => inner.ui.clone(),
-            None => Ui::inline(),
+            None => Ui::dangling(),
         }
     }
 
@@ -107,7 +118,7 @@ impl AppHandle {
     /// ```
     /// use purview::{ActionError, GuiBridge, Severity, on_ui};
     ///
-    /// let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    /// let (_bridge, app) = GuiBridge::headless().build();
     /// let win = app.open("Order");
     /// win.set_summary("Editing order #12345");
     /// let form = win
@@ -124,13 +135,13 @@ impl AppHandle {
     ///     }));
     /// assert!(win.is_operable());
     /// ```
-    pub fn open(&self, title: impl Into<String>) -> Window {
+    pub fn open(&self, title: impl Into<String>) -> Window<Cx> {
         self.open_inner(title.into(), false, None)
     }
 
     /// Open an app-level modal window (`modal: true`, no owner); returns its
     /// [`Window`] handle.
-    pub fn open_app_modal(&self, title: impl Into<String>) -> Window {
+    pub fn open_app_modal(&self, title: impl Into<String>) -> Window<Cx> {
         self.open_inner(title.into(), true, None)
     }
 
@@ -145,7 +156,7 @@ impl AppHandle {
         }
     }
 
-    fn open_inner(&self, title: String, modal: bool, owner: Option<String>) -> Window {
+    fn open_inner(&self, title: String, modal: bool, owner: Option<String>) -> Window<Cx> {
         let Some(inner) = self.inner.upgrade() else {
             return Window::dangling();
         };
@@ -154,12 +165,12 @@ impl AppHandle {
 }
 
 /// Shared open path used by both [`AppHandle`] and [`Window::open_modal`].
-pub(crate) fn open_with_inner(
-    inner: &Arc<Inner>,
+pub(crate) fn open_with_inner<Cx>(
+    inner: &Arc<Inner<Cx>>,
     title: String,
     modal: bool,
     owner: Option<String>,
-) -> Window {
+) -> Window<Cx> {
     // Allocate the id and insert the (empty) window in one short lock, so the
     // window becomes visible atomically; content is added afterwards through
     // the returned handle.
@@ -179,14 +190,24 @@ pub(crate) fn open_with_inner(
 }
 
 /// A window handle. Holds only the window id (an `Arc<str>`, so cloning is a
-/// refcount bump — no allocation) and a weak core reference.
-#[derive(Clone)]
-pub struct Window {
+/// refcount bump — no allocation) and a weak core reference. `Cx` is the host
+/// main-thread context (defaults to `()`).
+pub struct Window<Cx = ()> {
     id: Arc<str>,
-    inner: Weak<Inner>,
+    inner: Weak<Inner<Cx>>,
 }
 
-impl Window {
+// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
+impl<Cx> Clone for Window<Cx> {
+    fn clone(&self) -> Self {
+        Window {
+            id: self.id.clone(),
+            inner: self.inner.clone(),
+        }
+    }
+}
+
+impl<Cx> Window<Cx> {
     /// The window's `winId` (name-safe; consistent across every interface).
     pub fn id(&self) -> &str {
         self.id.as_ref()
@@ -194,7 +215,7 @@ impl Window {
 
     /// An [`AppHandle`] backed by the same core (for opening top-level windows
     /// from a handler).
-    pub fn app(&self) -> AppHandle {
+    pub fn app(&self) -> AppHandle<Cx> {
         AppHandle {
             inner: self.inner.clone(),
         }
@@ -216,7 +237,7 @@ impl Window {
 
     /// Open a window-level modal owned by this window; returns its [`Window`]
     /// handle.
-    pub fn open_modal(&self, title: impl Into<String>) -> Window {
+    pub fn open_modal(&self, title: impl Into<String>) -> Window<Cx> {
         match self.inner.upgrade() {
             Some(inner) => open_with_inner(&inner, title.into(), true, Some(self.id.to_string())),
             None => Window::dangling(),
@@ -251,7 +272,7 @@ impl Window {
     }
 
     /// Push a block into this window's live state and return its [`BlockRef`].
-    fn add_block(&self, block: Block) -> BlockRef {
+    fn add_block(&self, block: Block) -> BlockRef<Cx> {
         let block_id = match self.inner.upgrade() {
             Some(inner) => inner.mutate(|st| match st.windows.get_mut(&*self.id) {
                 Some(w) => (w.push_block(block), true),
@@ -267,17 +288,17 @@ impl Window {
 
     /// Access this window's blocks: add new ones (each returns a typed handle
     /// you keep to update it later) or clear them all. See [`Blocks`].
-    pub fn blocks(&self) -> Blocks<'_> {
+    pub fn blocks(&self) -> Blocks<'_, Cx> {
         Blocks { win: self }
     }
 
     /// Access this window's actions: register new ones or clear them all. See
     /// [`Actions`].
-    pub fn actions(&self) -> Actions<'_> {
+    pub fn actions(&self) -> Actions<'_, Cx> {
         Actions { win: self }
     }
 
-    fn dangling() -> Window {
+    fn dangling() -> Window<Cx> {
         Window {
             id: Arc::from(""),
             inner: Weak::new(),
@@ -288,14 +309,22 @@ impl Window {
 /// A window's blocks, obtained from [`Window::blocks`]. A transient borrowing
 /// view: each method appends a block and returns its typed handle (keep it to
 /// update the block later); [`clear`](Self::clear) removes them all.
-#[derive(Clone, Copy)]
-pub struct Blocks<'a> {
-    win: &'a Window,
+pub struct Blocks<'a, Cx = ()> {
+    win: &'a Window<Cx>,
 }
 
-impl Blocks<'_> {
+// Manual `Clone`/`Copy`: the view only holds a shared reference, so it is
+// `Copy` for any `Cx`; deriving would spuriously require `Cx: Clone`/`Copy`.
+impl<Cx> Clone for Blocks<'_, Cx> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<Cx> Copy for Blocks<'_, Cx> {}
+
+impl<Cx> Blocks<'_, Cx> {
     /// Add a `fields` block; returns its handle.
-    pub fn fields<I, F>(&self, items: I) -> FieldsHandle
+    pub fn fields<I, F>(&self, items: I) -> FieldsHandle<Cx>
     where
         I: IntoIterator<Item = F>,
         F: Into<Field>,
@@ -304,12 +333,12 @@ impl Blocks<'_> {
     }
 
     /// Add a `notice` block; returns its handle.
-    pub fn notice(&self, severity: Severity, text: impl Into<String>) -> NoticeHandle {
+    pub fn notice(&self, severity: Severity, text: impl Into<String>) -> NoticeHandle<Cx> {
         NoticeHandle(self.win.add_block(Block::notice(severity, text)))
     }
 
     /// Add a `table` block; returns its handle.
-    pub fn table<C, R, Row, Cell>(&self, columns: C, rows: R) -> TableHandle
+    pub fn table<C, R, Row, Cell>(&self, columns: C, rows: R) -> TableHandle<Cx>
     where
         C: IntoIterator<Item = Cell>,
         Cell: Into<String>,
@@ -328,7 +357,7 @@ impl Blocks<'_> {
         rows: R,
         offset: u64,
         total: u64,
-    ) -> TableHandle
+    ) -> TableHandle<Cx>
     where
         C: IntoIterator<Item = Cell>,
         Cell: Into<String>,
@@ -343,7 +372,7 @@ impl Blocks<'_> {
     }
 
     /// Add an unordered `list` block; returns its handle.
-    pub fn list<I, T>(&self, items: I) -> ListHandle
+    pub fn list<I, T>(&self, items: I) -> ListHandle<Cx>
     where
         I: IntoIterator<Item = T>,
         T: Serialize,
@@ -352,7 +381,7 @@ impl Blocks<'_> {
     }
 
     /// Add an ordered `list` block (`ordered: true`); returns its handle.
-    pub fn ordered_list<I, T>(&self, items: I) -> ListHandle
+    pub fn ordered_list<I, T>(&self, items: I) -> ListHandle<Cx>
     where
         I: IntoIterator<Item = T>,
         T: Serialize,
@@ -369,7 +398,7 @@ impl Blocks<'_> {
         ordered: bool,
         offset: u64,
         total: u64,
-    ) -> ListHandle
+    ) -> ListHandle<Cx>
     where
         I: IntoIterator<Item = T>,
         T: Serialize,
@@ -381,19 +410,19 @@ impl Blocks<'_> {
     }
 
     /// Add a `text` block; returns its handle.
-    pub fn text(&self, text: impl Into<String>) -> TextHandle {
+    pub fn text(&self, text: impl Into<String>) -> TextHandle<Cx> {
         TextHandle(self.win.add_block(Block::text(text)))
     }
 
     /// Add a `custom` block; returns its (generic) handle.
-    pub fn custom(&self, payload: impl Serialize) -> BlockHandle {
+    pub fn custom(&self, payload: impl Serialize) -> BlockHandle<Cx> {
         BlockHandle(self.win.add_block(Block::custom(payload)))
     }
 
     /// Add a `media` block (image / screenshot / chart); returns its handle.
     /// `url` may be `https://`, `file://`, or an inline `data:…;base64,…` URL.
     /// Set a text description via [`MediaHandle::set_alt`].
-    pub fn media(&self, mime_type: impl Into<String>, url: impl Into<String>) -> MediaHandle {
+    pub fn media(&self, mime_type: impl Into<String>, url: impl Into<String>) -> MediaHandle<Cx> {
         MediaHandle(self.win.add_block(Block::media(mime_type, url)))
     }
 
@@ -412,14 +441,26 @@ impl Blocks<'_> {
 /// A window's actions, obtained from [`Window::actions`]. A transient borrowing
 /// view: [`add`](Self::add) registers one (finish with [`ActionBuilder::on`]);
 /// [`clear`](Self::clear) removes them all.
-#[derive(Clone, Copy)]
-pub struct Actions<'a> {
-    win: &'a Window,
+pub struct Actions<'a, Cx = ()> {
+    win: &'a Window<Cx>,
 }
 
-impl Actions<'_> {
+// Manual `Clone`/`Copy`: the view only holds a shared reference, so it is
+// `Copy` for any `Cx`; deriving would spuriously require `Cx: Clone`/`Copy`.
+impl<Cx> Clone for Actions<'_, Cx> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<Cx> Copy for Actions<'_, Cx> {}
+
+impl<Cx> Actions<'_, Cx> {
     /// Start defining a window-level action. Finish with [`ActionBuilder::on`].
-    pub fn add(&self, name: impl Into<String>, title: impl Into<String>) -> ActionBuilder {
+    pub fn add(
+        &self,
+        name: impl Into<String>,
+        title: impl Into<String>,
+    ) -> ActionBuilder<NoArgs, Cx> {
         ActionBuilder {
             win: self.win.clone(),
             name: name.into(),
@@ -447,9 +488,10 @@ impl Actions<'_> {
 /// A fluent builder for one window-level action, created by [`Actions::add`].
 ///
 /// `P` is the tool parameter type, fixed by [`ActionBuilder::params`]; it
-/// defaults to [`NoArgs`] for actions with no parameters.
-pub struct ActionBuilder<P = NoArgs> {
-    win: Window,
+/// defaults to [`NoArgs`] for actions with no parameters. `Cx` is the host
+/// main-thread context (defaults to `()`), carried by the window handle.
+pub struct ActionBuilder<P = NoArgs, Cx = ()> {
+    win: Window<Cx>,
     name: String,
     title: String,
     description: Option<String>,
@@ -460,7 +502,7 @@ pub struct ActionBuilder<P = NoArgs> {
     _p: PhantomData<fn() -> P>,
 }
 
-impl<P> ActionBuilder<P> {
+impl<P, Cx> ActionBuilder<P, Cx> {
     /// Human-readable description.
     pub fn description(mut self, d: impl Into<String>) -> Self {
         self.description = Some(d.into());
@@ -468,7 +510,7 @@ impl<P> ActionBuilder<P> {
     }
 
     /// Declare the tool parameter type; generates the `inputSchema`.
-    pub fn params<T>(self) -> ActionBuilder<T>
+    pub fn params<T>(self) -> ActionBuilder<T, Cx>
     where
         T: JsonSchema + DeserializeOwned,
     {
@@ -526,11 +568,13 @@ impl<P> ActionBuilder<P> {
         self
     }
 
-    /// Finalize with a handler. Accepts an `async` closure (tokio) or
-    /// `on_ui(sync closure)` (main thread). Returns an [`ActionHandle`].
-    pub fn on<H, M>(self, handler: H) -> ActionHandle
+    /// Finalize with a handler. Accepts an `async` closure (tokio),
+    /// `on_ui(|p| …)` (main thread, pure logic), or `on_ui(|p, cx| …)` (main
+    /// thread, receiving the host context `&mut Cx`). Returns an
+    /// [`ActionHandle`].
+    pub fn on<H, M>(self, handler: H) -> ActionHandle<Cx>
     where
-        H: IntoActionHandler<M, P>,
+        H: IntoActionHandler<M, P, Cx>,
     {
         let mut input_schema = self.input_schema.unwrap_or_else(empty_object_schema);
         inject_expected_version(&mut input_schema);
@@ -564,15 +608,26 @@ impl<P> ActionBuilder<P> {
     }
 }
 
-/// Handle to a registered action; toggle availability or remove it.
-#[derive(Clone)]
-pub struct ActionHandle {
+/// Handle to a registered action; toggle availability or remove it. `Cx` is the
+/// host main-thread context (defaults to `()`).
+pub struct ActionHandle<Cx = ()> {
     win: Arc<str>,
     name: String,
-    inner: Weak<Inner>,
+    inner: Weak<Inner<Cx>>,
 }
 
-impl ActionHandle {
+// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
+impl<Cx> Clone for ActionHandle<Cx> {
+    fn clone(&self) -> Self {
+        ActionHandle {
+            win: self.win.clone(),
+            name: self.name.clone(),
+            inner: self.inner.clone(),
+        }
+    }
+}
+
+impl<Cx> ActionHandle<Cx> {
     /// Show or hide this action in `tools/list` (triggers
     /// `tools/list_changed`).
     pub fn set_available(&self, available: bool) {
@@ -654,13 +709,22 @@ impl ActionHandle {
 /// `Arc`/`Weak`, so cloning is refcount bumps with no allocation. Obtain one
 /// from any typed handle via `into_block_ref` to store blocks of different
 /// kinds uniformly and `replace`/`remove` them.
-#[derive(Clone)]
-pub struct BlockRef {
-    window: Window,
+pub struct BlockRef<Cx = ()> {
+    window: Window<Cx>,
     block: Arc<str>,
 }
 
-impl BlockRef {
+// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
+impl<Cx> Clone for BlockRef<Cx> {
+    fn clone(&self) -> Self {
+        BlockRef {
+            window: self.window.clone(),
+            block: self.block.clone(),
+        }
+    }
+}
+
+impl<Cx> BlockRef<Cx> {
     /// Run `f` against this block's window, passing the block id (borrowed, no
     /// clone). Runs synchronously under the state lock.
     fn mutate(&self, f: impl FnOnce(&mut WindowInner, &str) -> bool) {
@@ -687,11 +751,18 @@ impl BlockRef {
     }
 }
 
-/// Handle to a `fields` block.
-#[derive(Clone)]
-pub struct FieldsHandle(BlockRef);
+/// Handle to a `fields` block. `Cx` is the host main-thread context (`()` by
+/// default).
+pub struct FieldsHandle<Cx = ()>(BlockRef<Cx>);
 
-impl FieldsHandle {
+// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
+impl<Cx> Clone for FieldsHandle<Cx> {
+    fn clone(&self) -> Self {
+        FieldsHandle(self.0.clone())
+    }
+}
+
+impl<Cx> FieldsHandle<Cx> {
     /// Set a field's value by label. The value accepts any `Serialize`. Call
     /// this from your UI's change events to keep the projection in sync.
     ///
@@ -705,7 +776,7 @@ impl FieldsHandle {
     /// ```
     /// use purview::GuiBridge;
     ///
-    /// let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    /// let (_bridge, app) = GuiBridge::headless().build();
     /// let win = app.open("A");
     /// let form = win.blocks().fields([("Name", "")]);
     /// // Later, when the real UI changes:
@@ -731,7 +802,7 @@ impl FieldsHandle {
     }
 
     /// Convert into the type-erased [`BlockRef`].
-    pub fn into_block_ref(self) -> BlockRef {
+    pub fn into_block_ref(self) -> BlockRef<Cx> {
         self.0
     }
 
@@ -741,11 +812,18 @@ impl FieldsHandle {
     }
 }
 
-/// Handle to a `notice` block.
-#[derive(Clone)]
-pub struct NoticeHandle(BlockRef);
+/// Handle to a `notice` block. `Cx` is the host main-thread context (`()` by
+/// default).
+pub struct NoticeHandle<Cx = ()>(BlockRef<Cx>);
 
-impl NoticeHandle {
+// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
+impl<Cx> Clone for NoticeHandle<Cx> {
+    fn clone(&self) -> Self {
+        NoticeHandle(self.0.clone())
+    }
+}
+
+impl<Cx> NoticeHandle<Cx> {
     /// Set the severity and text.
     pub fn set(&self, severity: Severity, text: impl Into<String>) {
         let text = text.into();
@@ -753,7 +831,7 @@ impl NoticeHandle {
     }
 
     /// Convert into the type-erased [`BlockRef`].
-    pub fn into_block_ref(self) -> BlockRef {
+    pub fn into_block_ref(self) -> BlockRef<Cx> {
         self.0
     }
 
@@ -763,11 +841,18 @@ impl NoticeHandle {
     }
 }
 
-/// Handle to a `table` block.
-#[derive(Clone)]
-pub struct TableHandle(BlockRef);
+/// Handle to a `table` block. `Cx` is the host main-thread context (`()` by
+/// default).
+pub struct TableHandle<Cx = ()>(BlockRef<Cx>);
 
-impl TableHandle {
+// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
+impl<Cx> Clone for TableHandle<Cx> {
+    fn clone(&self) -> Self {
+        TableHandle(self.0.clone())
+    }
+}
+
+impl<Cx> TableHandle<Cx> {
     /// Append a row. Cells accept any `Serialize`.
     pub fn push_row<R, Cell>(&self, cells: R)
     where
@@ -818,7 +903,7 @@ impl TableHandle {
     }
 
     /// Convert into the type-erased [`BlockRef`].
-    pub fn into_block_ref(self) -> BlockRef {
+    pub fn into_block_ref(self) -> BlockRef<Cx> {
         self.0
     }
 
@@ -828,11 +913,18 @@ impl TableHandle {
     }
 }
 
-/// Handle to a `list` block.
-#[derive(Clone)]
-pub struct ListHandle(BlockRef);
+/// Handle to a `list` block. `Cx` is the host main-thread context (`()` by
+/// default).
+pub struct ListHandle<Cx = ()>(BlockRef<Cx>);
 
-impl ListHandle {
+// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
+impl<Cx> Clone for ListHandle<Cx> {
+    fn clone(&self) -> Self {
+        ListHandle(self.0.clone())
+    }
+}
+
+impl<Cx> ListHandle<Cx> {
     /// Append an item. Items accept any `Serialize`.
     pub fn push(&self, item: impl Serialize) {
         let item = to_value(item);
@@ -867,7 +959,7 @@ impl ListHandle {
     }
 
     /// Convert into the type-erased [`BlockRef`].
-    pub fn into_block_ref(self) -> BlockRef {
+    pub fn into_block_ref(self) -> BlockRef<Cx> {
         self.0
     }
 
@@ -877,11 +969,18 @@ impl ListHandle {
     }
 }
 
-/// Handle to a `text` block.
-#[derive(Clone)]
-pub struct TextHandle(BlockRef);
+/// Handle to a `text` block. `Cx` is the host main-thread context (`()` by
+/// default).
+pub struct TextHandle<Cx = ()>(BlockRef<Cx>);
 
-impl TextHandle {
+// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
+impl<Cx> Clone for TextHandle<Cx> {
+    fn clone(&self) -> Self {
+        TextHandle(self.0.clone())
+    }
+}
+
+impl<Cx> TextHandle<Cx> {
     /// Replace the text.
     pub fn set(&self, text: impl Into<String>) {
         let new = Block::text(text);
@@ -889,7 +988,7 @@ impl TextHandle {
     }
 
     /// Convert into the type-erased [`BlockRef`].
-    pub fn into_block_ref(self) -> BlockRef {
+    pub fn into_block_ref(self) -> BlockRef<Cx> {
         self.0
     }
 
@@ -899,18 +998,25 @@ impl TextHandle {
     }
 }
 
-/// Generic block handle (for `custom`/dynamic blocks).
-#[derive(Clone)]
-pub struct BlockHandle(BlockRef);
+/// Generic block handle (for `custom`/dynamic blocks). `Cx` is the host
+/// main-thread context (`()` by default).
+pub struct BlockHandle<Cx = ()>(BlockRef<Cx>);
 
-impl BlockHandle {
+// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
+impl<Cx> Clone for BlockHandle<Cx> {
+    fn clone(&self) -> Self {
+        BlockHandle(self.0.clone())
+    }
+}
+
+impl<Cx> BlockHandle<Cx> {
     /// Replace the entire block, keeping its id.
     pub fn replace(&self, block: Block) {
         self.0.replace(block);
     }
 
     /// Convert into the type-erased [`BlockRef`].
-    pub fn into_block_ref(self) -> BlockRef {
+    pub fn into_block_ref(self) -> BlockRef<Cx> {
         self.0
     }
 
@@ -920,11 +1026,18 @@ impl BlockHandle {
     }
 }
 
-/// Handle to a `media` block.
-#[derive(Clone)]
-pub struct MediaHandle(BlockRef);
+/// Handle to a `media` block. `Cx` is the host main-thread context (`()` by
+/// default).
+pub struct MediaHandle<Cx = ()>(BlockRef<Cx>);
 
-impl MediaHandle {
+// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
+impl<Cx> Clone for MediaHandle<Cx> {
+    fn clone(&self) -> Self {
+        MediaHandle(self.0.clone())
+    }
+}
+
+impl<Cx> MediaHandle<Cx> {
     /// Replace the source (MIME type and URL), keeping the `alt` description.
     pub fn set(&self, mime_type: impl Into<String>, url: impl Into<String>) {
         let (mime_type, url) = (mime_type.into(), url.into());
@@ -943,7 +1056,7 @@ impl MediaHandle {
     }
 
     /// Convert into the type-erased [`BlockRef`].
-    pub fn into_block_ref(self) -> BlockRef {
+    pub fn into_block_ref(self) -> BlockRef<Cx> {
         self.0
     }
 

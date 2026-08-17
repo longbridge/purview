@@ -76,31 +76,40 @@ where
 pub struct RegisteredHandler(pub(crate) BoxedHandler);
 
 /// Bound satisfied by the closures accepted by `.on(...)`: an `async` closure
-/// (tokio) or `on_ui(sync closure)` (main thread). Sealed — users do not
-/// implement it. `Marker` disambiguates the two blanket impls; `P` is fixed by
-/// the builder's parameter type.
-pub trait IntoActionHandler<Marker, P> {
-    /// Box the closure into a stored handler (internal).
+/// (tokio), `on_ui(sync closure)` (main thread, pure logic), or
+/// `on_ui(sync closure taking &mut Cx)` (main thread, touching the host
+/// context). Sealed — users do not implement it. `Marker` disambiguates the
+/// blanket impls; `P` is the parameter type; `Cx` is the host main-thread
+/// context (defaults to `()`).
+pub trait IntoActionHandler<Marker, P, Cx> {
+    /// Box the closure into a stored handler (internal). `Cx` is erased once
+    /// the closure captures the typed [`Ui<Cx>`].
     #[doc(hidden)]
-    fn into_handler(self, ui: Ui) -> RegisteredHandler;
+    fn into_handler(self, ui: Ui<Cx>) -> RegisteredHandler;
 }
 
 /// Disambiguating marker for the async-closure `.on(...)` form (internal).
 #[doc(hidden)]
 pub struct AsyncMarker;
 
-/// Disambiguating marker for the `on_ui(...)` `.on(...)` form (internal).
+/// Disambiguating marker for the context-free `on_ui(...)` `.on(...)` form
+/// (internal).
 #[doc(hidden)]
 pub struct UiMarker;
 
-impl<P, F, Fut, O> IntoActionHandler<AsyncMarker, P> for F
+/// Disambiguating marker for the `on_ui(|p, &mut Cx|)` `.on(...)` form
+/// (internal).
+#[doc(hidden)]
+pub struct UiCtxMarker;
+
+impl<P, Cx, F, Fut, O> IntoActionHandler<AsyncMarker, P, Cx> for F
 where
     P: for<'de> Deserialize<'de> + Send + 'static,
     O: Into<Outcome> + Send + 'static,
     F: Fn(P) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = Result<O, ActionError>> + Send + 'static,
 {
-    fn into_handler(self, _ui: Ui) -> RegisteredHandler {
+    fn into_handler(self, _ui: Ui<Cx>) -> RegisteredHandler {
         let f = Arc::new(self);
         RegisteredHandler(Box::new(move |params| {
             let f = f.clone();
@@ -112,20 +121,41 @@ where
     }
 }
 
-impl<P, G, O> IntoActionHandler<UiMarker, P> for OnUi<G>
+impl<P, Cx, G, O> IntoActionHandler<UiMarker, P, Cx> for OnUi<G>
 where
     P: for<'de> Deserialize<'de> + Send + 'static,
+    Cx: 'static,
     O: Into<Outcome> + Send + 'static,
     G: Fn(P) -> Result<O, ActionError> + Send + Sync + 'static,
 {
-    fn into_handler(self, ui: Ui) -> RegisteredHandler {
+    fn into_handler(self, ui: Ui<Cx>) -> RegisteredHandler {
         let g = Arc::new(self.0);
         RegisteredHandler(Box::new(move |params| {
             let g = g.clone();
             let ui = ui.clone();
             Box::pin(async move {
                 let p = deserialize_params::<P>(params)?;
-                ui.run(move || g(p)).await.map(Into::into)
+                ui.run(move |_cx| g(p)).await.map(Into::into)
+            })
+        }))
+    }
+}
+
+impl<P, Cx, G, O> IntoActionHandler<UiCtxMarker, P, Cx> for OnUi<G>
+where
+    P: for<'de> Deserialize<'de> + Send + 'static,
+    Cx: 'static,
+    O: Into<Outcome> + Send + 'static,
+    G: Fn(P, &mut Cx) -> Result<O, ActionError> + Send + Sync + 'static,
+{
+    fn into_handler(self, ui: Ui<Cx>) -> RegisteredHandler {
+        let g = Arc::new(self.0);
+        RegisteredHandler(Box::new(move |params| {
+            let g = g.clone();
+            let ui = ui.clone();
+            Box::pin(async move {
+                let p = deserialize_params::<P>(params)?;
+                ui.run(move |cx: &mut Cx| g(p, cx)).await.map(Into::into)
             })
         }))
     }

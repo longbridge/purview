@@ -46,7 +46,7 @@ impl Broadcaster {
 
 /// Drain "dirty" signals and broadcast. Always sends `resources/updated`;
 /// additionally sends `tools/list_changed` whenever the tool surface changed.
-pub(crate) async fn run_notifier(inner: Arc<Inner>, mut rx: UnboundedReceiver<()>) {
+pub(crate) async fn run_notifier<Cx>(inner: Arc<Inner<Cx>>, mut rx: UnboundedReceiver<()>) {
     let mut last_sig = inner
         .state
         .lock()

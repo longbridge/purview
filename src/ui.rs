@@ -2,40 +2,59 @@
 //!
 //! The only way onto the main thread is [`Ui::run`] (or its declarative sugar
 //! [`on_ui`]). The developer registers once, at build time, how to post a
-//! closure onto the main-thread queue via `.ui_thread(|task| ...)`; the library
+//! closure onto the main-thread queue via [`GuiBridge::builder`]; the library
 //! uses that to run closures that touch real widgets and `await` their result.
+//!
+//! Each posted closure receives `&mut Cx`, the host framework's main-thread
+//! context (e.g. gpui's `&mut App`), so main-thread work can reach real
+//! widgets. For a headless build there is no context, so `Cx = ()` and
+//! [`GuiBridge::headless`](crate::GuiBridge::headless) runs posted work inline.
 
 use std::sync::Arc;
 
 use tokio::sync::oneshot;
 
-/// Type of the registered main-thread post closure: it only enqueues `task`
-/// onto the main-thread queue and returns `()`.
-pub(crate) type UiPost = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
+/// Type of the registered main-thread post closure: it enqueues `task` onto the
+/// main-thread queue (returning `()`). `task` is handed the host context
+/// `&mut Cx` when it runs on the main thread.
+pub(crate) type UiPost<Cx> = Arc<dyn Fn(Box<dyn FnOnce(&mut Cx) + Send>) + Send + Sync>;
 
-/// Main-thread proxy handle (`Clone + Send + Sync`). Obtained via
-/// `AppHandle::ui()`; how it posts is fixed by
-/// [`GuiBridge::builder`](crate::GuiBridge::builder).
-#[derive(Clone)]
-pub struct Ui {
-    post: UiPost,
+/// Main-thread proxy handle (`Clone + Send + Sync`, regardless of whether `Cx`
+/// is `Send`). Obtained via `AppHandle::ui()`; how it posts is fixed by
+/// [`GuiBridge::builder`](crate::GuiBridge::builder). `Cx` is carried solely by
+/// the `post` closure's type (a `dyn … + Send + Sync`), so this handle imposes
+/// no `Send`/`Sync` requirement on `Cx` itself.
+pub struct Ui<Cx = ()> {
+    post: UiPost<Cx>,
 }
 
-impl Ui {
-    pub(crate) fn new(post: UiPost) -> Self {
+// Manual `Clone`: deriving would spuriously require `Cx: Clone`, but `post` is
+// an `Arc` and cloning is always a refcount bump.
+impl<Cx> Clone for Ui<Cx> {
+    fn clone(&self) -> Self {
+        Ui {
+            post: self.post.clone(),
+        }
+    }
+}
+
+impl<Cx> Ui<Cx> {
+    pub(crate) fn new(post: UiPost<Cx>) -> Self {
         Ui { post }
     }
 
-    /// An inline runner: posted work runs on the current thread. Used as a
-    /// fallback once the bridge has been dropped; for a headless build, pass
-    /// `|task| task()` to the builder to get the same behaviour.
-    pub(crate) fn inline() -> Self {
+    /// A dangling runner used once the bridge core has been dropped: posted
+    /// work is discarded (the main loop it targeted is gone).
+    /// [`run`](Self::run) then resolves by panicking, matching the "main
+    /// loop gone" contract.
+    pub(crate) fn dangling() -> Self {
         Ui {
-            post: Arc::new(|task| task()),
+            post: Arc::new(|_task| { /* core gone: drop the task */ }),
         }
     }
 
-    /// Run `f` on the main thread and return its value.
+    /// Run `f` on the main thread (handing it the host context `&mut Cx`) and
+    /// return its value.
     ///
     /// # Panics
     ///
@@ -43,12 +62,12 @@ impl Ui {
     /// running it (e.g. the main loop has already exited).
     pub async fn run<R, F>(&self, f: F) -> R
     where
-        F: FnOnce() -> R + Send + 'static,
+        F: FnOnce(&mut Cx) -> R + Send + 'static,
         R: Send + 'static,
     {
         let (tx, rx) = oneshot::channel();
-        (self.post)(Box::new(move || {
-            let _ = tx.send(f());
+        (self.post)(Box::new(move |cx: &mut Cx| {
+            let _ = tx.send(f(cx));
         }));
         rx.await
             .expect("ui_thread task was dropped (main loop gone?)")
@@ -58,20 +77,22 @@ impl Ui {
 /// Declarative sugar marking a synchronous closure to run entirely on the main
 /// thread.
 ///
-/// Used as `.on(on_ui(|p| { ... }))`.
-/// The library treats it as `ui.run(f).await`, removing the
+/// Used as `.on(on_ui(|p| { ... }))` (pure logic) or
+/// `.on(on_ui(|p, cx| { ... }))` (touching the host context `&mut Cx`). The
+/// library treats it as `ui.run(f).await`, removing the
 /// `async |ui| ui.run(..).await` triple wrapping.
 pub struct OnUi<G>(pub(crate) G);
 
 /// Wrap a synchronous closure to run on the UI main thread. Use it for pure-UI
-/// actions.
+/// actions. The closure may optionally take the host context `&mut Cx` as a
+/// second argument to reach real widgets (e.g. gpui's `&mut App`).
 ///
 /// # Examples
 ///
 /// ```
 /// use purview::{ActionError, GuiBridge, on_ui};
 ///
-/// let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+/// let (_bridge, app) = GuiBridge::headless().build();
 /// let win = app.open("Panel");
 /// // A pure-UI action, run entirely on the main thread.
 /// win.actions()

@@ -23,13 +23,24 @@ use crate::{
     notify::WINDOWS_URI,
 };
 
-/// The rmcp server handler; wraps the shared core.
-#[derive(Clone)]
-pub(crate) struct GuiBridgeServer {
-    pub inner: Arc<Inner>,
+/// The rmcp server handler; wraps the shared core. `Cx` is the host
+/// main-thread context (defaults to `()`); the server is `Send + Sync +
+/// 'static` for any `Cx: 'static` (the context is carried only inside the
+/// posting closure, never touched here).
+pub(crate) struct GuiBridgeServer<Cx = ()> {
+    pub inner: Arc<Inner<Cx>>,
 }
 
-impl GuiBridgeServer {
+// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
+impl<Cx> Clone for GuiBridgeServer<Cx> {
+    fn clone(&self) -> Self {
+        GuiBridgeServer {
+            inner: self.inner.clone(),
+        }
+    }
+}
+
+impl<Cx> GuiBridgeServer<Cx> {
     /// Resolve and invoke an action, returning the protocol-level outcome. The
     /// handler future is obtained under the state lock, then awaited after
     /// releasing it (so the handler can re-lock via captured handles).
@@ -165,7 +176,10 @@ fn make_tool(
     tool
 }
 
-impl ServerHandler for GuiBridgeServer {
+impl<Cx> ServerHandler for GuiBridgeServer<Cx>
+where
+    Cx: 'static,
+{
     fn get_info(&self) -> ServerInfo {
         let capabilities = ServerCapabilities::builder()
             .enable_tools()
@@ -312,7 +326,7 @@ mod tests {
 
     #[tokio::test]
     async fn capabilities_are_declared() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let caps = server_for(&app).get_info().capabilities;
         assert_eq!(caps.tools.and_then(|t| t.list_changed), Some(true));
         assert_eq!(caps.resources.and_then(|r| r.subscribe), Some(true));
@@ -320,7 +334,7 @@ mod tests {
 
     #[tokio::test]
     async fn blocked_by_modal_is_reported() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let b = app.open("B");
         ok_action(&b, "edit");
         let _d1 = b.open_modal("D1");
@@ -333,7 +347,7 @@ mod tests {
 
     #[tokio::test]
     async fn validation_failure_lists_fields() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let a = app.open("A");
         a.actions().add("submit", "Submit").on(on_ui(|_p: NoArgs| {
             Err::<Outcome, _>(ActionError::validation([
@@ -353,7 +367,7 @@ mod tests {
 
     #[tokio::test]
     async fn success_carries_structured_result() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let a = app.open("A");
         a.actions()
             .add("balance", "Balance")
@@ -373,7 +387,7 @@ mod tests {
 
     #[tokio::test]
     async fn no_reserved_tools_without_explicit_actions() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let plain = app.open("Plain");
         let names = server_for(&app).tool_names();
         // The library no longer auto-provides close/focus; a plain window has
@@ -387,7 +401,7 @@ mod tests {
 
     #[tokio::test]
     async fn user_defined_close_action_runs_and_removes_window() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let closed = Arc::new(AtomicBool::new(false));
         let flag = closed.clone();
         let w = app.open("Dialog");
@@ -414,7 +428,7 @@ mod tests {
 
     #[tokio::test]
     async fn table_and_list_handles_mutate_content() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let w = app.open("Data");
         let table = w.blocks().table(["Item", "Qty"], [["A", "2"]]);
         let list = w.blocks().list(["first"]);
@@ -427,7 +441,7 @@ mod tests {
 
     #[tokio::test]
     async fn app_modal_nesting_collapses_to_leaf() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let _a = app.open("A");
         let m = app.open_app_modal("App modal");
         let n = m.open_modal("Nested");
@@ -438,7 +452,7 @@ mod tests {
 
     #[tokio::test]
     async fn tools_list_only_operable_and_named() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let a = app.open("A");
         ok_action(&a, "submit");
         let b = app.open("B");
@@ -458,7 +472,7 @@ mod tests {
 
     #[tokio::test]
     async fn stale_version_is_rejected() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let a = app.open("A");
         ok_action(&a, "edit");
         let version = app.snapshot().windows[0].version;
@@ -477,7 +491,7 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_window_and_action() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let a = app.open("A");
         ok_action(&a, "edit");
 
@@ -497,7 +511,7 @@ mod tests {
 
     #[tokio::test]
     async fn opened_window_ids_are_tracked() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let a = app.open("A");
         let win = a.clone();
         a.actions()
@@ -520,7 +534,7 @@ mod tests {
 
     #[tokio::test]
     async fn appendix_a_modal_collapse_and_restore() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let a = app.open("Order edit");
         let win = a.clone();
         a.actions()
@@ -567,7 +581,7 @@ mod tests {
 
     #[tokio::test]
     async fn app_modal_collapses_operability() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let _a = app.open("A");
         let m = app.open_app_modal("Upgrade required");
         let op = app.snapshot().operable_window_ids;
@@ -576,7 +590,7 @@ mod tests {
 
     #[tokio::test]
     async fn sensitive_value_is_redacted_in_snapshot() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let w = app.open("Login");
         w.blocks().fields([crate::Field::sensitive("password")]);
         let json = serde_json::to_string(&app.snapshot()).unwrap();
@@ -587,7 +601,7 @@ mod tests {
 
     #[tokio::test]
     async fn field_update_bumps_version() {
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let w = app.open("A");
         let form = w.blocks().fields([("Recipient", "")]);
         let v0 = app.snapshot().windows[0].version;
@@ -601,7 +615,7 @@ mod tests {
     #[tokio::test]
     async fn notice_helper_used() {
         // Exercise the Severity/notice path so it is covered.
-        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+        let (_bridge, app) = GuiBridge::headless().build();
         let w = app.open("A");
         w.blocks().notice(Severity::Error, "recipient required");
         let json = serde_json::to_string(&app.snapshot()).unwrap();

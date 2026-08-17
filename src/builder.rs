@@ -36,35 +36,71 @@ use crate::{
 /// appended via [`GuiBridgeBuilder::instructions_append`].
 const DEFAULT_INSTRUCTIONS: &str = include_str!("instructions.txt");
 
-/// The server facade. Hold it until you call one of the `serve_*` methods.
-pub struct GuiBridge {
-    inner: Arc<Inner>,
+/// The server facade. Hold it until you call one of the `serve_*` methods. `Cx`
+/// is the host main-thread context (defaults to `()`); it is carried only
+/// inside the posting closure's type, so `GuiBridge<Cx>` is `Send` even when
+/// `Cx` is not (e.g. gpui's `App`), which is what lets [`spawn_stdio`] run the
+/// server on a background thread while `Cx` stays on the main thread.
+///
+/// [`spawn_stdio`]: GuiBridge::spawn_stdio
+pub struct GuiBridge<Cx = ()> {
+    inner: Arc<Inner<Cx>>,
     dirty_rx: Option<UnboundedReceiver<()>>,
 }
 
-impl GuiBridge {
-    /// Start building a bridge. You must supply how to post a closure onto the
-    /// UI main thread: the closure only enqueues `task` (returns `()`); results
-    /// flow back via [`Ui::run`]'s oneshot. For a headless build (no real UI),
-    /// pass `|task| task()` to run posted work inline on the caller's thread.
+impl GuiBridge<()> {
+    /// Build a headless bridge: posted UI work runs inline on the caller's
+    /// thread (there is no real main-thread context, so `Cx = ()`). This is the
+    /// entry point for tests and non-GUI servers.
     ///
     /// # Examples
     ///
     /// ```
     /// use purview::GuiBridge;
-    /// // Headless / tests: run posted UI work inline.
-    /// let (_bridge, _app) = GuiBridge::builder(|task| task()).build();
+    /// let (_bridge, _app) = GuiBridge::headless().build();
     /// ```
-    pub fn builder<F>(ui_thread: F) -> GuiBridgeBuilder
+    pub fn headless() -> GuiBridgeBuilder<()> {
+        GuiBridgeBuilder {
+            instructions_extra: None,
+            ui_post: Arc::new(|task| task(&mut ())),
+        }
+    }
+
+    /// Start building a bridge bound to a host UI context `Cx`. You must supply
+    /// how to post a closure onto the UI main thread: the closure enqueues
+    /// `task`, which is later handed the host context `&mut Cx` when it runs on
+    /// the main thread (e.g. gpui's `&mut App`); results flow back via
+    /// [`Ui::run`](crate::Ui::run)'s oneshot.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use purview::GuiBridge;
+    /// // A host context that the poster hands to main-thread work.
+    /// struct MyApp;
+    /// let (_bridge, _app) = GuiBridge::builder(|task: Box<dyn FnOnce(&mut MyApp) + Send>| {
+    ///     // Real integration: enqueue `task` onto the framework's main loop,
+    ///     // which later calls `task(&mut app)`. Here we just run it inline.
+    ///     task(&mut MyApp);
+    /// })
+    /// .build();
+    /// ```
+    pub fn builder<Cx, F>(ui_thread: F) -> GuiBridgeBuilder<Cx>
     where
-        F: Fn(Box<dyn FnOnce() + Send>) + Send + Sync + 'static,
+        Cx: 'static,
+        F: Fn(Box<dyn FnOnce(&mut Cx) + Send>) + Send + Sync + 'static,
     {
         GuiBridgeBuilder {
             instructions_extra: None,
             ui_post: Arc::new(ui_thread),
         }
     }
+}
 
+impl<Cx> GuiBridge<Cx>
+where
+    Cx: 'static,
+{
     /// Serve over stdio (a single client). Runs until the connection closes.
     ///
     /// # Examples
@@ -73,7 +109,7 @@ impl GuiBridge {
     /// # async fn run() -> Result<(), purview::ServeError> {
     /// use purview::GuiBridge;
     ///
-    /// let (bridge, app) = GuiBridge::builder(|task| task())
+    /// let (bridge, app) = GuiBridge::headless()
     ///     .instructions_append("This is an order management app.")
     ///     .build();
     /// let _main = app.open("Main"); // then declare its blocks/actions
@@ -143,7 +179,7 @@ impl GuiBridge {
     ///
     /// ```no_run
     /// # use purview::GuiBridge;
-    /// let (bridge, app) = GuiBridge::builder(|task| task()).build();
+    /// let (bridge, app) = GuiBridge::headless().build();
     /// // ... declare windows on `app` ...
     /// let running = bridge.spawn_stdio(); // background; GUI thread is free
     /// // keep `running` alive for as long as the server should run.
@@ -171,7 +207,7 @@ impl GuiBridge {
         tokio::spawn(run_notifier(self.inner.clone(), rx));
     }
 
-    fn http_router(inner: Arc<Inner>) -> axum::Router {
+    fn http_router(inner: Arc<Inner<Cx>>) -> axum::Router {
         let service = StreamableHttpService::new(
             move || {
                 Ok(GuiBridgeServer {
@@ -283,13 +319,14 @@ impl Drop for RunningBridge {
     }
 }
 
-/// Builder for [`GuiBridge`].
-pub struct GuiBridgeBuilder {
+/// Builder for [`GuiBridge`]. `Cx` is the host main-thread context (defaults to
+/// `()`), fixed by [`GuiBridge::builder`] / [`GuiBridge::headless`].
+pub struct GuiBridgeBuilder<Cx = ()> {
     instructions_extra: Option<String>,
-    ui_post: UiPost,
+    ui_post: UiPost<Cx>,
 }
 
-impl GuiBridgeBuilder {
+impl<Cx> GuiBridgeBuilder<Cx> {
     /// Append application-specific text after the recommended instructions.
     pub fn instructions_append(mut self, extra: impl Into<String>) -> Self {
         self.instructions_extra = Some(extra.into());
@@ -297,7 +334,7 @@ impl GuiBridgeBuilder {
     }
 
     /// Build the bridge and its [`AppHandle`].
-    pub fn build(self) -> (GuiBridge, AppHandle) {
+    pub fn build(self) -> (GuiBridge<Cx>, AppHandle<Cx>) {
         let instructions = match self.instructions_extra {
             Some(extra) => format!("{DEFAULT_INSTRUCTIONS}\n\n{extra}"),
             None => DEFAULT_INSTRUCTIONS.to_string(),

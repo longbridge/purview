@@ -5,7 +5,7 @@ use purview::{Field, GuiBridge};
 
 #[test]
 fn modal_chain_leaves_only_the_top_operable() {
-    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    let (_bridge, app) = GuiBridge::headless().build();
     let b = app.open("B");
     let d1 = b.open_modal("D1");
     let d2 = d1.open_modal("D2");
@@ -18,7 +18,7 @@ fn modal_chain_leaves_only_the_top_operable() {
 
 #[test]
 fn independent_windows_and_chains_coexist() {
-    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    let (_bridge, app) = GuiBridge::headless().build();
     let a = app.open("A");
     let c = app.open("C");
     let b = app.open("B");
@@ -32,7 +32,7 @@ fn independent_windows_and_chains_coexist() {
 
 #[test]
 fn win_ids_are_name_safe() {
-    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    let (_bridge, app) = GuiBridge::headless().build();
     let w = app.open("Some Title With Spaces 中文");
     assert!(
         w.id()
@@ -43,7 +43,7 @@ fn win_ids_are_name_safe() {
 
 #[test]
 fn ownership_topology_is_reported() {
-    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    let (_bridge, app) = GuiBridge::headless().build();
     let b = app.open("B");
     let d = b.open_modal("D");
     let snap = app.snapshot();
@@ -58,7 +58,7 @@ fn ownership_topology_is_reported() {
 
 #[test]
 fn sensitive_values_never_expose_plaintext() {
-    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    let (_bridge, app) = GuiBridge::headless().build();
     let win = app.open("Login");
     win.blocks()
         .fields([Field::sensitive("password"), Field::masked("token", "••ab")]);
@@ -70,7 +70,7 @@ fn sensitive_values_never_expose_plaintext() {
 
 #[test]
 fn truncated_blocks_carry_offset_and_total() {
-    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    let (_bridge, app) = GuiBridge::headless().build();
     let win = app.open("Big");
     win.blocks()
         .table_truncated(["Name"], [["Alice"], ["Bob"]], 0, 5000);
@@ -86,7 +86,7 @@ fn truncated_blocks_carry_offset_and_total() {
 
 #[test]
 fn untruncated_list_omits_ordered_and_truncation_fields() {
-    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    let (_bridge, app) = GuiBridge::headless().build();
     let win = app.open("Plain");
     win.blocks().list(["a", "b"]);
     let json = serde_json::to_string(&app.snapshot()).expect("serialize");
@@ -97,7 +97,7 @@ fn untruncated_list_omits_ordered_and_truncation_fields() {
 
 #[test]
 fn media_block_carries_source_and_alt() {
-    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    let (_bridge, app) = GuiBridge::headless().build();
     let win = app.open("Chart");
     let m = win
         .blocks()
@@ -112,7 +112,7 @@ fn media_block_carries_source_and_alt() {
 
 #[test]
 fn table_and_list_support_incremental_edits() {
-    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    let (_bridge, app) = GuiBridge::headless().build();
     let win = app.open("Data");
     let table = win
         .blocks()
@@ -140,7 +140,7 @@ fn table_and_list_support_incremental_edits() {
 
 #[test]
 fn fields_remove_and_sensitive_toggle() {
-    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    let (_bridge, app) = GuiBridge::headless().build();
     let win = app.open("Form");
     let form = win
         .blocks()
@@ -156,7 +156,7 @@ fn fields_remove_and_sensitive_toggle() {
 
 #[test]
 fn empty_when_no_windows() {
-    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    let (_bridge, app) = GuiBridge::headless().build();
     let snap = app.snapshot();
     assert!(snap.operable_window_ids.is_empty());
     assert!(snap.windows.is_empty());
