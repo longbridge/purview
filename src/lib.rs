@@ -1,34 +1,143 @@
 #![deny(private_interfaces, unreachable_pub)]
 #![warn(missing_docs)]
 
-//! A framework for exposing a multi-window GUI to AI agents over MCP, per the
+//! Expose a multi-window GUI to AI agents over MCP, implementing the
 //! **MCP GUI Bridge Protocol v1.0** (see `docs/mcp-gui-bridge-spec.html`).
+//! Built on [`rmcp`](https://crates.io/crates/rmcp) 3.1.
 //!
-//! The library owns all the protocol plumbing — the single `app://windows`
-//! resource, dynamic `tools/list`, operability computation, versioning,
-//! optimistic-concurrency checks, error codes, sensitive redaction, and
-//! multi-session notifications. The developer only maps their real GUI to two
-//! things: **state → blocks** and **actions → their own operations**.
+//! # Mental model
 //!
-//! It is framework-agnostic: no GUI toolkit is linked. Cross-thread work goes
-//! onto the UI main thread via a single registered hop (the closure passed to
-//! [`GuiBridge::builder`] plus [`Ui::run`] / [`on_ui`]).
+//! The library keeps a **projection** of your real GUI: a set of windows, each
+//! carrying semantic `blocks` (text / fields / tables / lists / notices /
+//! custom). You never build protocol messages; you describe windows and their
+//! content, and the library serves them. Two flows:
+//!
+//! - **Read side (GUI → library).** Fill each window's initial content in
+//!   [`AppHandle::open`], then keep it current by calling the typed block
+//!   handles ([`FieldsHandle::set`], [`TableHandle::push_row`], …) and
+//!   [`Window::set_summary`] from your UI's change events. **This is the only
+//!   place blocks change.**
+//! - **Write side (agent → GUI).** Each window-level action becomes an MCP tool
+//!   named `{winId}__{action}`. Its handler triggers real business logic / GUI
+//!   operations; it does **not** edit the projection directly — the change
+//!   flows back through the read side.
+//!
+//! The library owns every protocol detail: the single `app://windows` resource,
+//! dynamic `tools/list` (only currently operable windows appear), operability
+//! (modal chains + app-modal collapse → `operableWindowIds`), optimistic
+//! concurrency (`version` / `expectedVersion` / `stale_state`, checked before
+//! your handler runs), the fixed error-code set, sensitive redaction,
+//! automatic `openedWindowIds` tracking, and multi-session notifications.
+//!
+//! # Integrating in four steps
+//!
+//! ## 1. Build the bridge
+//!
+//! You must say how to run a closure on your UI's main thread (see
+//! [Threading](#threading)). For a headless build, pass `|task| task()`.
+//!
+//! ```
+//! use mcp_gui_bridge::GuiBridge;
+//!
+//! let (bridge, app) = GuiBridge::builder(|task| task())
+//!     .instructions_append("This is an order-management app.")
+//!     .build();
+//! # let _ = (bridge, app);
+//! ```
+//!
+//! ## 2. Declare windows: initial state + actions
+//!
+//! `app.open(title, |w| { … })` runs the decorate closure synchronously.
+//! `w.window()` gives a [`Window`] handle to capture into action handlers;
+//! block constructors return typed handles you keep for step 3.
+//!
+//! ```
+//! # use mcp_gui_bridge::{ActionError, GuiBridge, Severity, on_ui};
+//! # let (bridge, app) = GuiBridge::builder(|task| task()).build();
+//! let mut form = None;
+//! let win = app.open("Order", |w| {
+//!     let win = w.window(); // capture for the handler
+//!     w.summary("Editing order #12345");
+//!     form = Some(w.fields([("Recipient", ""), ("Amount", "$100.00")]));
+//!     w.notice(Severity::Error, "Recipient is required");
+//!
+//!     w.action("submit", "Submit order")
+//!         .destructive() // → destructiveHint
+//!         .on(on_ui(move |_p| {
+//!             // pure-UI action, main thread
+//!             let _d1 = win.open_modal("Confirm", |_d| {}); // openedWindowIds auto
+//!             Ok::<_, ActionError>("submitted, confirmation opened")
+//!         }));
+//!
+//!     // close/focus are not special — define them as ordinary actions:
+//!     let closer = w.window();
+//!     w.action("close", "Close").on(on_ui(move |_p| {
+//!         closer.close(); // projection bookkeeping
+//!         Ok::<_, ActionError>("closed")
+//!     }));
+//! });
+//! # let _ = (win, form, bridge);
+//! ```
+//!
+//! ## 3. Maintain the projection from your UI events
+//!
+//! Whenever a real value changes (human input, background load, an agent action
+//! taking effect), push it into the projection through the handles you kept.
+//! Version bumps and notifications are automatic.
+//!
+//! ```
+//! # use mcp_gui_bridge::{FieldsHandle, Window};
+//! fn on_recipient_changed(form: &FieldsHandle, win: &Window, value: &str) {
+//!     form.set("Recipient", value); // any Serialize value; auto version++ + notify
+//!     win.set_summary(if value.is_empty() {
+//!         "…recipient empty"
+//!     } else {
+//!         "…ready"
+//!     });
+//! }
+//! ```
+//!
+//! ## 4. Serve
 //!
 //! ```no_run
-//! use mcp_gui_bridge::{ActionError, GuiBridge, ServeError, on_ui};
-//!
-//! # async fn demo() -> Result<(), ServeError> {
-//! let (bridge, app) = GuiBridge::builder(|task| task()).build();
-//! let _win = app.open("Order", |w| {
-//!     w.summary("Editing order #12345");
-//!     let _form = w.fields([("Recipient", ""), ("Amount", "$100.00")]);
-//!     w.action("submit", "Submit order")
-//!         .destructive()
-//!         .on(on_ui(|_p| Ok::<_, ActionError>("submitted")));
-//! });
+//! # async fn run(bridge: mcp_gui_bridge::GuiBridge) -> Result<(), mcp_gui_bridge::ServeError> {
 //! bridge.serve_stdio().await
+//! // or, for multiple concurrent clients sharing one window state:
+//! // bridge.serve_http("127.0.0.1:8931".parse().unwrap()).await
 //! # }
 //! ```
+//!
+//! # Threading
+//!
+//! The MCP server runs on tokio; real GUI widgets are usually main-thread-only.
+//! The rules:
+//!
+//! - **State updates are thread-safe.** [`AppHandle`], [`Window`], and the
+//!   block handles are `Send + Sync + Clone` and may be called from any thread;
+//!   they never block on the runtime.
+//! - **Callbacks run on tokio.** To touch real widgets, hop to the main thread
+//!   with `app.ui().`[`run`](Ui::run)`(|| { … }).await`, or write the whole
+//!   action as `on_ui(|p| { … })`.
+//! - **Register the hop once** as the [`GuiBridge::builder`] argument: it
+//!   marshals a `Box<dyn FnOnce() + Send>` onto your framework's main loop
+//!   (gpui `foreground_executor`, egui repaint queue, Slint
+//!   `invoke_from_event_loop`, GTK `glib::idle_add`, Qt signal/slot, …). No GUI
+//!   toolkit is linked by this crate.
+//!
+//! # Handler forms
+//!
+//! [`ActionBuilder::on`] takes one of two explicit forms:
+//!
+//! - [`on_ui`]`(|p| { … })` — the closure runs entirely on the main thread
+//!   (pure-UI work).
+//! - `|p| async move { … }` — runs on tokio for async business logic; reach the
+//!   UI thread inside with `app.ui().run(|| …).await`.
+//!
+//! The parameter `p` is the tool's arguments, typed via
+//! [`ActionBuilder::params`] (defaulting to [`NoArgs`] when there are none).
+//! Return `&str` / `String` / [`Outcome`] on success (e.g.
+//! `Outcome::message("done").with(result)`), or `Err(`[`ActionError`]`)` on
+//! failure (e.g. [`ActionError::field`] for a field-level validation error).
 
 mod action;
 mod block;
