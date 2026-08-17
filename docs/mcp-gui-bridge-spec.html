@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MCP GUI Bridge Protocol · v1.0</title>
+<style>
+  :root{
+    --bg:#f7f8fa; --panel:#ffffff; --ink:#1f2330; --muted:#6b7280; --faint:#9aa1ac;
+    --line:#e7e9ee; --line2:#eef0f4; --accent:#5b5bd6; --accent-soft:#ececfb;
+    --accent-ink:#4a45c9; --ok:#16a34a; --warn:#d97706; --err:#dc2626; --info:#2563eb;
+    --code-bg:#1e2030; --code-ink:#c8ccd8; --code-key:#8ab4ff; --code-str:#a6e3a1;
+    --code-num:#f9c74f; --code-kw:#f38ba8; --code-com:#6b7089; --code-punc:#7f8496;
+    --shadow:0 1px 2px rgba(20,23,40,.04),0 8px 24px rgba(20,23,40,.06);
+    --radius:14px; --mono:"JetBrains Mono","SF Mono",ui-monospace,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  [data-theme="dark"]{
+    --bg:#0f1117; --panel:#161923; --ink:#e6e8ee; --muted:#9aa1ac; --faint:#6b7280;
+    --line:#242836; --line2:#1e222e; --accent:#8b8bf0; --accent-soft:#20213a;
+    --accent-ink:#a5a5f5; --code-bg:#0b0d14; --code-ink:#c8ccd8;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 12px 32px rgba(0,0,0,.4);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);
+    font-size:15.5px;line-height:1.72;-webkit-font-smoothing:antialiased}
+  a{color:var(--accent-ink);text-decoration:none}
+  a:hover{text-decoration:underline}
+
+  /* layout */
+  .wrap{display:grid;grid-template-columns:280px minmax(0,1fr);gap:0;max-width:1240px;margin:0 auto}
+  nav.toc{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:28px 20px 60px;
+    border-right:1px solid var(--line)}
+  main{padding:56px 60px 120px;min-width:0}
+
+  /* toc */
+  .brand{font-weight:700;font-size:15px;letter-spacing:.2px;margin-bottom:2px}
+  .brand small{display:block;font-weight:500;color:var(--faint);font-size:12px;margin-top:3px}
+  .toc ol{list-style:none;margin:18px 0 0;padding:0;counter-reset:sec}
+  .toc li{margin:1px 0}
+  .toc a{display:block;padding:6px 12px;border-radius:8px;color:var(--muted);font-size:13.5px;
+    border-left:2px solid transparent;transition:.15s}
+  .toc a:hover{background:var(--accent-soft);color:var(--ink);text-decoration:none}
+  .toc a.active{background:var(--accent-soft);color:var(--accent-ink);font-weight:600;
+    border-left-color:var(--accent)}
+  .toc a.sub{padding-left:26px;font-size:12.5px}
+
+  .toc-sep{margin:16px 0 3px;padding:0 12px;font-size:11px;font-weight:700;color:var(--faint);
+    text-transform:uppercase;letter-spacing:.6px}
+  .theme-btn{margin-top:22px;display:inline-flex;align-items:center;gap:7px;cursor:pointer;
+    background:var(--panel);border:1px solid var(--line);color:var(--muted);
+    padding:7px 12px;border-radius:9px;font-size:12.5px;font-family:var(--sans)}
+  .theme-btn:hover{border-color:var(--accent);color:var(--accent-ink)}
+
+  /* hero */
+  .hero{margin-bottom:14px}
+  .hero h1{font-size:34px;line-height:1.15;margin:0 0 6px;letter-spacing:-.4px}
+  .hero .tag{color:var(--accent-ink);font-weight:600;font-size:13px;letter-spacing:.6px;
+    text-transform:uppercase;margin-bottom:14px}
+  .hero p.lede{font-size:16.5px;color:var(--muted);max-width:60ch;margin:14px 0 0}
+  .badges{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 6px}
+  .badge{font-size:12px;font-weight:600;padding:4px 11px;border-radius:20px;
+    background:var(--accent-soft);color:var(--accent-ink);border:1px solid transparent}
+  .badge.ghost{background:transparent;border-color:var(--line);color:var(--muted)}
+
+  section{scroll-margin-top:24px;padding:30px 0;border-top:1px solid var(--line2)}
+  section:first-of-type{border-top:none}
+  h2{font-size:23px;margin:0 0 4px;letter-spacing:-.2px;display:flex;align-items:baseline;gap:12px}
+  h2 .num{font-size:13px;font-weight:700;color:var(--accent);font-family:var(--mono);
+    background:var(--accent-soft);padding:3px 9px;border-radius:7px;flex:none}
+  h3{font-size:16.5px;margin:26px 0 8px;color:var(--ink)}
+  p{margin:12px 0}
+  ul,ol.body{margin:12px 0;padding-left:22px}
+  li{margin:5px 0}
+  strong{color:var(--ink);font-weight:650}
+  code:not(pre code){font-family:var(--mono);font-size:.86em;background:var(--accent-soft);
+    color:var(--accent-ink);padding:1.5px 6px;border-radius:6px}
+
+  /* callout */
+  .note{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);
+    border-radius:10px;padding:14px 18px;margin:16px 0;box-shadow:var(--shadow);font-size:14.5px}
+  .note.quote{border-left-color:var(--faint);color:var(--muted);font-style:normal}
+  .principle{display:grid;gap:10px;margin:16px 0}
+  .principle .p{background:var(--panel);border:1px solid var(--line);border-radius:11px;
+    padding:13px 16px;box-shadow:var(--shadow)}
+  .principle .p b{color:var(--accent-ink)}
+
+  /* keyword pills */
+  .kw{font-family:var(--mono);font-size:.8em;font-weight:700;padding:1px 7px;border-radius:20px;
+    letter-spacing:.3px;vertical-align:.05em}
+  .kw.must{background:rgba(220,38,38,.12);color:var(--err)}
+  .kw.should{background:rgba(217,119,6,.14);color:var(--warn)}
+  .kw.may{background:rgba(37,99,235,.12);color:var(--info)}
+
+  /* tables */
+  .twrap{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:12px;
+    box-shadow:var(--shadow)}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line2);vertical-align:top}
+  thead th{background:var(--accent-soft);color:var(--accent-ink);font-weight:650;font-size:12.5px;
+    letter-spacing:.3px;position:sticky;top:0}
+  tbody tr:last-child td{border-bottom:none}
+  tbody tr:hover{background:var(--line2)}
+  td code,th code{background:transparent;color:var(--accent-ink);padding:0}
+  .req{font-family:var(--mono);font-weight:700;text-align:center;font-size:13px}
+  .req.y{color:var(--err)} .req.s{color:var(--warn)} .req.o{color:var(--muted)}
+
+  /* code */
+  .codeblock{margin:16px 0;border-radius:12px;overflow:hidden;box-shadow:var(--shadow);
+    border:1px solid rgba(0,0,0,.15)}
+  .codebar{background:#171927;padding:10px 16px;display:flex;align-items:center;gap:8px}
+  [data-theme="dark"] .codebar{background:#080a10}
+  .dot{width:11px;height:11px;border-radius:50%;background:#ff5f57;
+    box-shadow:19px 0 #febc2e,38px 0 #28c840}
+  .codebar .lang{margin-left:auto;color:#6b7089;font-family:var(--mono);font-size:11px;
+    letter-spacing:.5px;text-transform:uppercase}
+  pre{margin:0;background:var(--code-bg);color:var(--code-ink);font-family:var(--mono);
+    font-size:13px;line-height:1.7;padding:16px 18px;overflow-x:auto}
+  pre code{font-family:inherit;font-size:inherit;background:none;color:inherit;padding:0}
+  .tk-key{color:var(--code-key)} .tk-str{color:var(--code-str)} .tk-num{color:var(--code-num)}
+  .tk-kw{color:var(--code-kw)} .tk-com{color:var(--code-com)} .tk-punc{color:var(--code-punc)}
+
+  footer{margin-top:40px;padding-top:24px;border-top:1px solid var(--line2);color:var(--faint);
+    font-size:13px}
+
+  @media(max-width:960px){
+    .wrap{grid-template-columns:1fr}
+    nav.toc{display:none}
+    main{padding:40px 22px 90px}
+    .hero h1{font-size:27px}
+  }
+
+  /* Appendix A sequence diagram */
+  .svgwrap{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--panel);
+    box-shadow:var(--shadow);margin:16px 0;overflow-x:auto}
+  .svgwrap svg{display:block;width:100%;height:auto;min-width:600px}
+  .svgwrap .msg{font-family:var(--mono);font-size:11px}
+  .svgwrap .msg.req{fill:var(--accent-ink)} .svgwrap .msg.res{fill:var(--muted)} .svgwrap .msg.not{fill:var(--warn)}
+  .svgwrap .ln{fill:none;stroke-width:1.4}
+  .svgwrap .ln.req{stroke:var(--accent)} .svgwrap .ln.res{stroke:var(--muted);stroke-dasharray:5 4}
+  .svgwrap .ln.not{stroke:var(--warn);stroke-dasharray:1.5 3}
+  .svgwrap .lg{font-family:var(--sans);font-size:11px;fill:var(--muted)}
+  /* Appendix B schema cards */
+  .schema-group-title{font-weight:700;color:var(--accent-ink);font-size:12.5px;letter-spacing:.5px;
+    text-transform:uppercase;margin:26px 0 12px;padding-bottom:7px;border-bottom:1px solid var(--line)}
+  .schema-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;margin-bottom:8px}
+  .schema-card{background:var(--panel);border:1px solid var(--line);border-radius:11px;overflow:hidden;box-shadow:var(--shadow)}
+  .schema-card.wide{grid-column:1/-1}
+  .sc-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:9px 14px;
+    background:var(--accent-soft);border-bottom:1px solid var(--line)}
+  .sc-name{font-family:var(--mono);font-weight:700;color:var(--accent-ink);font-size:13.5px}
+  .sc-uri{font-family:var(--mono);font-size:11px;color:var(--muted);text-align:right}
+  .sc-fields{padding:8px 14px}
+  .fr{display:grid;grid-template-columns:max-content max-content 1fr;gap:9px;align-items:baseline;padding:3.5px 0;font-size:12.5px}
+  .fr .fn{font-family:var(--mono);color:var(--ink)}
+  .fr .ft{font-family:var(--mono);background:var(--accent-soft);color:var(--accent-ink);padding:1px 7px;border-radius:5px;font-size:11px}
+  .fr .fnote{color:var(--faint);font-size:11.5px;justify-self:start}
+  .fr2{display:grid;grid-template-columns:66px 1fr;gap:10px;align-items:baseline;padding:3.5px 0;font-size:12.5px}
+  .fr2 .fn{font-family:var(--mono);color:var(--accent-ink);font-weight:600}
+  .fr2 .fshape{font-family:var(--mono);color:var(--muted);font-size:12px}
+  .sc-note{padding:8px 14px;border-top:1px solid var(--line2);color:var(--faint);font-size:11.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<nav class="toc" id="toc">
+  <div class="brand">MCP GUI Bridge<small>Protocol · v1.0</small></div>
+  <ol>
+    <li><a href="#s1">1 · Overview</a></li>
+    <li><a href="#s2">2 · Terminology & Conventions</a></li>
+    <li><a href="#s3">3 · Transport & Initialization</a></li>
+    <li><a href="#s4">4 · Resources (State)</a></li>
+    <li><a href="#s5">5 · Tools (Actions)</a></li>
+    <li><a href="#s6">6 · Notifications</a></li>
+    <li><a href="#s7">7 · Consistency & Errors</a></li>
+    <li><a href="#s8">8 · Session Lifecycle</a></li>
+    <li><a href="#s9">9 · Large Data</a></li>
+    <li><a href="#s10">10 · Multi-Session & Conventions</a></li>
+    <li><a href="#s11">11 · Conformance</a></li>
+    <li><a href="#s12">12 · Implementation Mapping</a></li>
+    <li class="toc-sep">Appendices</li>
+    <li><a href="#sa" class="sub">Appendix A · Full Example</a></li>
+    <li><a href="#sb" class="sub">Appendix B · Type Reference</a></li>
+  </ol>
+  <div class="theme-btn" id="themeBtn">◐ Toggle Theme</div>
+</nav>
+
+<main>
+  <header class="hero">
+    <div class="tag">Model Context Protocol · Application Layer</div>
+    <h1>MCP GUI Bridge Protocol</h1>
+    <div class="badges">
+      <span class="badge">Version 1.0</span>
+      <span class="badge ghost">Status · Proposed</span>
+      <span class="badge ghost">2026-08-13</span>
+      <span class="badge ghost">Built on MCP</span>
+    </div>
+    <p class="lede">An application-layer protocol that exposes the UI state and operations of a "multi-window graphical application" to AI agents via MCP. An agent can read the data of all windows, operate the windows that are currently operable (including modal dialogs), and navigate between windows and views.</p>
+  </header>
+
+  <!-- 1 -->
+  <section id="s1">
+    <h2><span class="num">01</span>Overview</h2>
+
+    <h3>1.1 Purpose</h3>
+    <p>To establish a standard interface between a GUI application and any MCP agent, enabling the agent to "understand and operate the UI" like a human, while safely collaborating concurrently with the human users who are using that application.</p>
+
+    <h3>1.2 Roles</h3>
+    <div class="twrap"><table>
+      <thead><tr><th>Role</th><th>Fulfilled by</th><th>Responsibilities</th></tr></thead>
+      <tbody>
+        <tr><td><b>Server</b></td><td>The GUI application itself (or its embedded component)</td><td>Exposes resources (read) and tools (write), and pushes notifications</td></tr>
+        <tr><td><b>Client</b></td><td>The agent side (e.g. Claude)</td><td>Reads data, invokes operations</td></tr>
+        <tr><td><b>User</b></td><td>A human</td><td>Operates the same UI <b>concurrently</b> with the agent (see §7.1, §10.1)</td></tr>
+      </tbody>
+    </table></div>
+    <p>Interaction model: the user converses with the agent → the agent reads and writes the GUI through this protocol. The user does not invoke this protocol directly.</p>
+
+    <h3>1.3 Design Principles</h3>
+    <div class="principle">
+      <div class="p"><b>Read globally, write at the top of the stack</b> — resources expose <b>all</b> windows; tools expose only the operations of the <b>currently operable</b> windows (the top of each modal chain).</div>
+      <div class="p"><b>Decouple read and write granularity</b> — the write side stops at the <b>window level</b> (no drilling down into controls); the read side may go as fine as <b>semantic state</b>, but only describes "what state something is in", not "how it can be operated". Reading in detail serves only the decisions of writing.</div>
+      <div class="p"><b>Centralize conclusions, keep topology in one place</b> — operability is computed by the Server into a single authoritative conclusion, <code>operableWindowIds</code>; the topology stores only <code>ownerId</code>, with no redundant derived information.</div>
+      <div class="p"><b>Correctness backed by runtime enforcement</b> — dynamic visibility is a "best-effort" optimization; ultimate correctness is guaranteed by the runtime validation of write operations (see §7).</div>
+      <div class="p"><b>Designed to be understandable by the agent</b> — expose "semantics an LLM can understand" (<code>summary</code> + semantic <code>blocks</code> + human-readable <code>title</code>/<code>label</code>), not a control tree / coordinates / screenshots. The quality with which the server <b>translates the UI into semantics</b> directly determines whether the agent can understand it (see §4.3).</div>
+    </div>
+
+    <h3>1.4 Normative Conventions</h3>
+    <p><span class="kw must">MUST</span> MUST = a mandatory requirement &nbsp;·&nbsp;
+       <span class="kw should">SHOULD</span> SHOULD = strongly recommended; deviating requires justification &nbsp;·&nbsp;
+       <span class="kw may">MAY</span> MAY = optional.</p>
+    <p>Code identifiers are always kept in their original English form. The <code>//</code> comments in the JSON examples are explanatory only and are not part of the message.</p>
+  </section>
+
+  <!-- 2 -->
+  <section id="s2">
+    <h2><span class="num">02</span>Terminology & Conventions</h2>
+    <ul>
+      <li><b>window</b>: a top-level window or a modal dialog. It is <b>untyped</b> and <b>can be opened multiple times</b>; each instance has a unique <code>id</code>. The window is the <b>smallest operable unit</b>; this protocol does not drill down to controls.</li>
+    </ul>
+    <p><b>The three window states</b> (determined by <code>modal</code> + <code>ownerId</code>):</p>
+    <div class="twrap"><table>
+      <thead><tr><th>modal</th><th>ownerId</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><code>false</code></td><td><code>null</code></td><td>Ordinary top-level window</td></tr>
+        <tr><td><code>true</code></td><td>non-null</td><td><b>Window-level modal</b> (attached under a parent window)</td></tr>
+        <tr><td><code>true</code></td><td><code>null</code></td><td><b>App-level modal</b> (belongs to the entire application, has no parent window)</td></tr>
+      </tbody>
+    </table></div>
+    <ul>
+      <li><b>modal chain</b>: the chain that window-level modals form along <code>ownerId</code> (e.g. <code>B → D1 → D2</code>). When needed, the Client <span class="kw must">MUST</span> reconstruct it itself from <code>windows[].ownerId</code>.</li>
+      <li><b>top</b>: the single currently operable window on a modal chain (the tail of the chain).</li>
+      <li><b>operable set</b>: when there is no app-level modal, it is <code>{ top of each modal chain } ∪ { non-modal top-level windows }</code>; when an app-level modal exists, it collapses to <code>{ top of the app-level modal }</code> (see §10.2). The final conclusion is <code>operableWindowIds</code>.</li>
+    </ul>
+    <div class="codeblock"><div class="codebar"><span class="dot"></span><span class="lang">example</span></div>
+<pre class="plain"><code>Window A (no modal)               → operable
+Window B → modal D1 → modal D2    → only D2 is operable (B, D1 are blocked)
+Window C (no modal)               → operable
+
+operable set = { A, D2, C }</code></pre></div>
+  </section>
+
+  <!-- 3 -->
+  <section id="s3">
+    <h2><span class="num">03</span>Transport & Initialization</h2>
+    <ul>
+      <li>Transport: any MCP transport (local applications <span class="kw should">SHOULD</span> use stdio).</li>
+      <li>In the <code>initialize</code> result, the Server <span class="kw must">MUST</span> declare the following capabilities:</li>
+    </ul>
+    <div class="codeblock"><div class="codebar"><span class="dot"></span><span class="lang">json</span></div>
+<pre><code class="language-json">{ "capabilities": {
+    "resources": { "subscribe": true },
+    "tools":     { "listChanged": true } } }</code></pre></div>
+    <p>The Server <span class="kw should">SHOULD</span> provide an overview in <code>instructions</code> that explains the purpose of this single resource, that "operations are all window-level, and only the operations of operable windows appear in the list", and that "users may operate concurrently, so write operations should carry <code>expectedVersion</code>". <b>See §8.1 for the full recommended text.</b></p>
+  </section>
+
+  <!-- 4 -->
+  <section id="s4">
+    <h2><span class="num">04</span>Resources (State)</h2>
+
+    <h3>4.1 The single resource</h3>
+    <p>This protocol has <b>only one resource</b>: <code>app://windows</code> (which can be <code>subscribe</code>d). It inlines <b>everything</b> — the topology, the operability conclusion, and the content of each window (<code>summary</code> + <code>blocks</code>). A single <code>read</code> yields a complete snapshot; any change emits only its own <code>updated</code>, and the client re-reads everything. Under local IPC the data volume is not a bottleneck, so it is <b>not split, not paginated, and not delivered incrementally</b> (see §9 for handling very large data).</p>
+
+    <h3>4.2 <code>app://windows</code></h3>
+    <p>It simultaneously provides the topology, the operability conclusion, and the content of each window; a single read yields a self-consistent snapshot.</p>
+    <div class="twrap"><table>
+      <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>operableWindowIds</code></td><td>string[]</td><td class="req y">Yes</td><td><b>The single authoritative conclusion</b>: the ids of the windows operable at this moment. Modal chains and app-level collapse are already accounted for</td></tr>
+        <tr><td><code>focusedWindowId</code></td><td>string | null</td><td class="req s">Should</td><td>The id of the currently <b>foreground / active</b> window; calling <code>focus</code> changes it, and it may be <code>null</code> (the application as a whole has lost focus). <b>Unrelated to operability</b> — focus does not determine whether a window can be operated (see §2). A change to it emits only <code>updated</code></td></tr>
+        <tr><td><code>windows</code></td><td>Window[]</td><td class="req y">Yes</td><td>All windows, each <b>inlining its content</b> (see the Window object below); <b>the array order has no semantics</b> (it does not represent stacking / z-order, do not rely on the order)</td></tr>
+      </tbody>
+    </table></div>
+    <p><b>Window object</b></p>
+    <div class="twrap"><table>
+      <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>id</code></td><td>string</td><td class="req y">Yes</td><td>Unique window identifier, never reused (§10.3)</td></tr>
+        <tr><td><code>title</code></td><td>string</td><td class="req y">Yes</td><td>Window title (human-readable)</td></tr>
+        <tr><td><code>modal</code></td><td>boolean</td><td class="req y">Yes</td><td>Whether it is modal</td></tr>
+        <tr><td><code>ownerId</code></td><td>string | null</td><td class="req y">Yes</td><td>The parent window id (a window-level modal is attached beneath it); <code>null</code> means there is no parent window, and together with <code>modal</code> it determines the three window states (see §2). <b>Use</b>: the agent can reconstruct the modal chain along each window's <code>ownerId</code> and understand the modal ownership hierarchy (which dialog belongs to which window); operability itself is given directly by <code>operableWindowIds</code> and does not need to be inferred from it</td></tr>
+        <tr><td><code>version</code></td><td>monotonic int64</td><td class="req y">Yes</td><td>The optimistic-concurrency version number of this window; it increments whenever either <code>blocks</code> or <code>summary</code> changes (see §7.1)</td></tr>
+        <tr><td><code>summary</code></td><td>string</td><td class="req s">Should</td><td>A one-sentence description of "what this window is currently showing"</td></tr>
+        <tr><td><code>blocks</code></td><td>Block[]</td><td class="req y">Yes</td><td>The window content — a sequence of semantic blocks (see §4.4); use <code>[]</code> for an empty window</td></tr>
+      </tbody>
+    </table></div>
+    <p>The Client <span class="kw must">MUST</span> treat <code>operableWindowIds</code> as the sole basis for operability.</p>
+    <div class="codeblock"><div class="codebar"><span class="dot"></span><span class="lang">json</span></div>
+<pre><code class="language-json">{
+  "operableWindowIds": ["w-A"],
+  "focusedWindowId": "w-A",
+  "windows": [
+    { "id": "w-A", "title": "Order Editor", "modal": false, "ownerId": null,
+      "version": 42, "summary": "Editing order #12345, recipient not yet filled in",
+      "blocks": [
+        { "type": "fields", "id": "b2", "items": [
+            { "label": "Recipient", "value": "" }, { "label": "Amount", "value": "$100.00" } ] },
+        { "type": "notice", "id": "b4", "severity": "error", "text": "Recipient cannot be empty" }
+      ] }
+  ]
+}</code></pre></div>
+
+    <h3>4.3 Understandability (making it easy for the agent to read)</h3>
+    <p>What this protocol exposes is <b>"semantics an LLM can understand"</b>, not a control tree / coordinates / screenshots — this is what fundamentally distinguishes it from traditional GUI automation. <b>Whether the agent can understand the UI depends half on the server's "translation quality".</b> The Server <span class="kw should">SHOULD</span>:</p>
+    <ul>
+      <li><b>Write a truthful <code>summary</code></b>: a one-sentence, human-readable overview of "what this window is doing and what its key state is". Don't leave it blank, don't stuff it with machine codes — it is the agent's entry point to understanding the window.</li>
+      <li><b>Prefer semantic primitives</b>: if something can be expressed with <code>fields</code>/<code>table</code>/<code>notice</code>/<code>list</code>, don't use <code>custom</code>; <code>custom</code> is a fallback, and overusing it leaves the agent facing an opaque payload.</li>
+      <li><b>Human-readable labels/titles</b>: use <b>words the user can understand</b> for the <code>label</code> of <code>fields</code>, the window <code>title</code>, and a tool's <code>title</code>/<code>description</code> — don't use internal codes (such as <code>btn_47</code>).</li>
+      <li><b>Make state explicit</b>: state errors/warnings explicitly with <code>notice</code> (carrying <code>severity</code>); don't expect the agent to guess between the lines.</li>
+    </ul>
+    <p>A counterexample: an empty <code>summary</code> + <code>blocks</code> all stuffed into <code>custom</code> + <code>label</code>s that are codes → the agent is left in the dark. Semantic input is the LLM's "native language", far superior to an accessibility tree or a screenshot.</p>
+
+    <h3>4.4 Semantic blocks (Block)</h3>
+    <p><code>blocks</code> is a <b>flat</b> array (not nested). Each Block contains at least <code>type</code> (required) and <code>id</code> (should be present, used for reference). <code>blocks</code> is assembled from business-agnostic general-purpose primitives, and does <b>not restrict the kind of window</b>; a Block <b>only describes "what is displayed" and must not carry any operation</b>.</p>
+    <p><b>Core primitives</b> (implementations <span class="kw must">MUST</span> support them):</p>
+    <div class="twrap"><table>
+      <thead><tr><th>type</th><th>Purpose</th><th>Specific fields</th></tr></thead>
+      <tbody>
+        <tr><td><code>text</code></td><td>Paragraph text</td><td><code>text: string</code></td></tr>
+        <tr><td><code>fields</code></td><td>Key-value field group</td><td><code>items: { label, value, sensitive? }[]</code></td></tr>
+        <tr><td><code>table</code></td><td>Table</td><td><code>columns: string[]</code>, <code>rows: any[][]</code></td></tr>
+        <tr><td><code>list</code></td><td>List</td><td><code>items: any[]</code>, <code>ordered?</code></td></tr>
+        <tr><td><code>notice</code></td><td>Status notice</td><td><code>severity: info|warn|error|success</code>, <code>text</code></td></tr>
+        <tr><td><code>custom</code></td><td>Fallback for arbitrary structures</td><td><code>payload: any</code></td></tr>
+      </tbody>
+    </table></div>
+    <p style="margin-top:24px"><b>Field details</b> — how to fill in the payload of each primitive.</p>
+
+    <p><b><code>text</code></b> · paragraph text</p>
+    <div class="twrap"><table>
+      <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>text</code></td><td>string</td><td class="req y">Yes</td><td>The plain-text content to display.</td></tr>
+      </tbody>
+    </table></div>
+
+    <p><b><code>fields</code></b> · key-value field group (forms, property panels)</p>
+    <div class="twrap"><table>
+      <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>items</code></td><td>array</td><td class="req y">Yes</td><td>The list of field items; the per-item fields are below.</td></tr>
+        <tr><td><code>items[].label</code></td><td>string</td><td class="req y">Yes</td><td>The field name/label, such as "Recipient" or "Amount".</td></tr>
+        <tr><td><code>items[].value</code></td><td>any</td><td class="req y">Yes</td><td>The current value of the field; an empty string or <code>null</code> means not filled in.</td></tr>
+        <tr><td><code>items[].sensitive</code></td><td>boolean</td><td class="req o">No</td><td>Marking it <code>true</code> means the value has been masked (see §4.5).</td></tr>
+      </tbody>
+    </table></div>
+
+    <p><b><code>table</code></b> · table</p>
+    <div class="twrap"><table>
+      <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>columns</code></td><td>string[]</td><td class="req y">Yes</td><td>The header. Each element is the title of one column, and the array order is the left-to-right order of the columns. Example: <code>["Product","Quantity"]</code>.</td></tr>
+        <tr><td><code>rows</code></td><td>any[][]</td><td class="req y">Yes</td><td>The row data. Each element is a row, and the array within a row corresponds <b>positionally one-to-one with <code>columns</code></b> — <code>rows[i][j]</code> is the value at row i, column j (<code>columns[j]</code>). Example: <code>[["A",2],["B",1]]</code> together with the columns above means "product A quantity 2, product B quantity 1".</td></tr>
+      </tbody>
+    </table></div>
+
+    <p><b><code>list</code></b> · list</p>
+    <div class="twrap"><table>
+      <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>items</code></td><td>any[]</td><td class="req y">Yes</td><td>The list items, one value per item (usually a string).</td></tr>
+        <tr><td><code>ordered</code></td><td>boolean</td><td class="req o">No</td><td><code>true</code> = ordered (1. 2. 3.); omitted or <code>false</code> = unordered.</td></tr>
+      </tbody>
+    </table></div>
+
+    <p><b><code>notice</code></b> · status/notice</p>
+    <div class="twrap"><table>
+      <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>severity</code></td><td>enum</td><td class="req y">Yes</td><td>The notice level, one of <code>info</code>/<code>warn</code>/<code>error</code>/<code>success</code>, which determines the tone and color.</td></tr>
+        <tr><td><code>text</code></td><td>string</td><td class="req y">Yes</td><td>The notice text, such as "Recipient cannot be empty".</td></tr>
+      </tbody>
+    </table></div>
+
+    <p><b><code>custom</code></b> · fallback</p>
+    <div class="twrap"><table>
+      <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>payload</code></td><td>any</td><td class="req y">Yes</td><td>An arbitrary structure. Use it when the content cannot be expressed with the primitives above; the agent understands it in combination with the window's <code>summary</code> and context.</td></tr>
+      </tbody>
+    </table></div>
+    <ul>
+      <li><code>custom</code> is a safety valve: put content that cannot be categorized here first; when a certain kind appears repeatedly it <span class="kw should">SHOULD</span> be promoted to a formal primitive.</li>
+      <li><b>Large data goes through a tool</b>: <code>state</code> holds only the overview/important data; a window's complete or very large data <b>does not go into <code>blocks</code></b>, and is <b>fetched on demand through that window's tool</b> (see §9).</li>
+    </ul>
+    <p><b>Candidate primitives</b> (not required in this version): <code>section</code> (partition nesting), <code>media</code> (images/charts), <code>progress</code> (progress).</p>
+    <div class="codeblock"><div class="codebar"><span class="dot"></span><span class="lang">json</span></div>
+<pre><code class="language-json">{
+  "version": 42,
+  "summary": "Editing order #12345, 3 fields still to be filled in",
+  "blocks": [
+    { "type": "text",   "id": "b1", "text": "Editing order #12345" },
+    { "type": "fields", "id": "b2", "items": [
+        { "label": "Recipient", "value": "" },
+        { "label": "Amount",   "value": "$100.00" },
+        { "label": "Payment password", "value": "••••••", "sensitive": true } ] },
+    { "type": "table",  "id": "b3", "columns": ["Product","Quantity"], "rows": [["A",2],["B",1]] },
+    { "type": "notice", "id": "b4", "severity": "error", "text": "Recipient cannot be empty" }
+  ]
+}</code></pre></div>
+
+    <h3>4.5 Sensitive data</h3>
+    <p>Any field or Block value <span class="kw may">MAY</span> be marked <code>sensitive: true</code>. The Server <span class="kw must">MUST</span> mask it before exposure (e.g. a password shown as <code>••••••</code>), so that plaintext passwords/tokens do not enter the Client's context.</p>
+  </section>
+
+  <!-- 5 -->
+  <section id="s5">
+    <h2><span class="num">05</span>Tools (Actions)</h2>
+
+    <h3>5.1 Model</h3>
+    <p>A tool is <b>an action actively triggered by the agent</b> — its effect may be a modification (submit) or navigation (focus), <b>and it may also be read-only</b> (e.g. a refresh triggering a reload); the criterion is not "read or write" but "whether it is an active action" (see §5.6).</p>
+    <ul>
+      <li>Operation granularity = <b>window</b>. Each operable window exposes a group of <b>independent tools</b>, isolated from one another; identically-named operations of different windows <span class="kw may">MAY</span> have completely different parameters and semantics.</li>
+      <li><b>Visible means available</b>: at any moment <code>tools/list</code> <span class="kw must">MUST</span> contain only the operations invocable at that moment. Two levels of hiding: (1) the window is blocked by a modal → the whole group is hidden; (2) a certain window-level operation is unavailable at that moment → that operation alone is hidden.</li>
+      <li>Any hiding/restoration <span class="kw must">MUST</span> trigger <code>tools/list_changed</code>.</li>
+    </ul>
+
+    <h3>5.2 Naming</h3>
+    <p>A tool <code>name</code> <span class="kw must">MUST</span> have the form <code>{winId}__{action}</code>. The <code>name</code> is only a machine identifier; the Server <span class="kw should">SHOULD</span> provide a human-readable <code>title</code> and <code>description</code>. Only <code>[A-Za-z0-9_-]</code> is allowed; otherwise maintain a stable handle mapping (§10.4).</p>
+    <div class="codeblock"><div class="codebar"><span class="dot"></span><span class="lang">json</span></div>
+<pre><code class="language-json">{
+  "name": "w-A__edit_field",
+  "title": "Edit field · Order Editor (window w-A)",
+  "description": "Edit a field in the \"Order Editor\" window",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "field": { "type": "string" },
+      "value": {},
+      "expectedVersion": { "type": "integer", "description": "The state.version it is based on" }
+    },
+    "required": ["field", "value"]
+  }
+}</code></pre></div>
+
+    <h3>5.3 Reserved operations</h3>
+    <p>Only the two operations whose <b>semantics are consistent across any window</b> are fixed; the rest (switching views, opening new windows, etc.) are <b>application-specific</b>, and are customized by the implementation as ordinary window-level / app-level actions, not standardized in the protocol.</p>
+    <div class="twrap"><table>
+      <thead><tr><th>action</th><th>Semantics</th></tr></thead>
+      <tbody>
+        <tr><td><code>close</code></td><td>Close this window/modal (closing a modal yields the top back to the previous level)</td></tr>
+        <tr><td><code>focus</code></td><td>Activate/bring this window to the front and update <code>focusedWindowId</code>. The Client <span class="kw should">SHOULD</span> focus a window before operating on it, to keep the human and the machine looking at the same place</td></tr>
+      </tbody>
+    </table></div>
+    <p><b>Examples of application-specific operations</b> (ordinary actions, not reserved): switch view <code>w-A__switch_tab</code>, open new window <code>app__new_report</code> — the latter returns the new window id in its return value (see §5.4).</p>
+
+    <h3>5.4 Return values and failure</h3>
+    <p>GUI operations often trigger an asynchronous timeline. A tool <span class="kw must">MUST</span> return only <b>after the operation has taken effect</b>, and <span class="kw should">SHOULD</span> include the final result and any subsequent UI hints. On <b>success</b> it returns the following fields — returning normally already indicates success, and there is <b>no <code>ok</code> boolean flag</b>:</p>
+    <div class="twrap"><table>
+      <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>message</code></td><td>string</td><td class="req s">Should</td><td>A human-readable description of the result, such as "Submitted; a confirmation dialog popped up"</td></tr>
+        <tr><td><code>openedWindowIds</code></td><td>string[]</td><td class="req o">No</td><td>The ids of new windows opened/popped up by this operation (may be 0, 1, or several); whether they are modal is given by <code>windows[].modal</code>. Omit or use an empty array if none</td></tr>
+        <tr><td><code>result</code></td><td>object</td><td class="req o">No</td><td>The tool-<b>specific</b> structured business result (such as <code>{ balance, currency }</code>); its shape is defined by that tool's <code>outputSchema</code>, and the protocol does not constrain its content</td></tr>
+      </tbody>
+    </table></div>
+    <p><b>Failure always goes through <code>isError</code></b>: any failure (blocked by a modal, validation failure, version conflict, window not found, …) is returned via the MCP tool result's <code>isError:true</code> + <code>{ code, message, … }</code> (see §7.4); a boolean flag in the return value is <b>not</b> used to express failure.</p>
+    <p>Direct results go in the return value; <b>broad side effects</b> (other windows change too) rely on resource notifications and are not stuffed into the return value.</p>
+    <p><b>How it is carried</b>: both the success fields and the failure error object are returned via MCP's <code>structuredContent</code> (the server declares an <code>outputSchema</code> for the tool); for its decisions the agent <b>reads only <code>structuredContent</code></b> and does not parse the natural language of <code>content</code> (whether <code>content</code> carries a text mirror is up to the implementation, see §12.3, and even if it does the agent does not rely on it). As for the division of rich data: <b>rich media</b> (such as a window screenshot) is a block of state (the <code>media</code> primitive, on the read side); <b>very large structured data</b> is fetched on demand through that window's tool (§9) — both consistent with "read the overview via a resource, fetch large data via a tool".</p>
+
+    <h3>5.5 Optimistic concurrency</h3>
+    <p>A write operation <span class="kw should">SHOULD</span> accept the optional parameter <code>expectedVersion</code> — that is, the current <code>state.version</code> of <b>the window the tool belongs to</b> (the <code>winId</code> in the name). See §7.1 for conflict handling.</p>
+
+    <h3>5.6 Tool semantic annotations</h3>
+    <p>The Server <span class="kw should">SHOULD</span> attach MCP's standard annotations to every tool, to help the agent judge "whether to be cautious, and whether a failure can be retried":</p>
+    <div class="twrap"><table>
+      <thead><tr><th>annotation</th><th>Meaning</th><th>Agent use</th></tr></thead>
+      <tbody>
+        <tr><td><code>readOnlyHint</code></td><td>Read-only, changes no state</td><td>Can be called freely, with no side-effect concerns</td></tr>
+        <tr><td><code>destructiveHint</code></td><td>Destructive/irreversible (delete, charge-and-submit)</td><td><b>Be cautious</b>; confirmation may be added in the future (see §10.6)</td></tr>
+        <tr><td><code>idempotentHint</code></td><td>Repeated calls are equivalent to one</td><td>Combined with <code>stale_state</code> to judge whether it can be safely retried (see §7.1)</td></tr>
+        <tr><td><code>openWorldHint</code></td><td>Interacts with the outside world</td><td>The result may be nondeterministic</td></tr>
+      </tbody>
+    </table></div>
+    <p>Focus on correctly marking the two: <code>destructiveHint</code> (dangerous operations) and <code>idempotentHint</code> (retry-safe).</p>
+    <p><b>A resource is state, a tool is an action</b>: the distinction is not "read or write" but "whether it is an action actively triggered by the agent". Use a resource for addressable, subscribable <b>static state</b> (which windows exist, what is shown in a window); use a tool for <b>things that happen only when the agent actively triggers them</b> — including <b>read-only actions</b> like <code>refresh</code> or re-fetching — and mark their nature with the annotations above.</p>
+  </section>
+
+  <!-- 6 -->
+  <section id="s6">
+    <h2><span class="num">06</span>Notifications</h2>
+    <p>The Server <span class="kw must">MUST</span> send a notification only <b>after the state has fully taken effect</b>. The event-to-notification mapping:</p>
+    <div class="twrap"><table>
+      <thead><tr><th>Event</th><th>Notification</th></tr></thead>
+      <tbody>
+        <tr><td>Open/close a window, modal popped up/closed</td><td><code>app://windows</code> <code>updated</code>; if the operable set changes → an additional <code>tools/list_changed</code></td></tr>
+        <tr><td>Data change within a window</td><td><code>app://windows</code> <code>updated</code> (that window's <code>version++</code>)</td></tr>
+        <tr><td>Change in the availability of a window-level operation</td><td><code>tools/list_changed</code></td></tr>
+        <tr><td>Focus switch</td><td><code>app://windows</code> <code>updated</code> (<code>focusedWindowId</code> changes)</td></tr>
+      </tbody>
+    </table></div>
+    <div class="note">
+      <b>Just two notifications</b><br>
+      <code>resources/updated</code> = the content of the single resource <code>app://windows</code> changed — topology / operability / window content / focus, any change goes through it;<br>
+      <code>tools/list_changed</code> = the set of operable windows, or the available operations of some window, changed. On receiving either → re-read <code>app://windows</code>.
+    </div>
+  </section>
+
+  <!-- 7 -->
+  <section id="s7">
+    <h2><span class="num">07</span>Consistency & Errors</h2>
+
+    <h3>7.1 Read-then-write consistency (optimistic concurrency)</h3>
+    <p>The agent shares the same UI with the user (and other agents) and is a concurrent operating party. To prevent "writes based on stale understanding":</p>
+    <ul>
+      <li>Each <b>window</b> carries a <code>version</code>, which increments whenever its <code>blocks</code>/<code>summary</code> changes.</li>
+      <li>When a write operation carries <code>expectedVersion</code>, the Server <span class="kw must">MUST</span> <b>reject</b> it if the current <code>version</code> is unequal, and return <code>stale_state</code> (containing <code>currentVersion</code>).</li>
+      <li>The Client <span class="kw should">SHOULD</span> re-read accordingly, re-decide, and then retry. The default conflict arbitration is <b>user-first</b>.</li>
+    </ul>
+
+    <h3>7.2 Runtime enforcement</h3>
+    <p>Dynamic hiding is a "best-effort" optimization; because notifications are asynchronous, the Client <span class="kw may">MAY</span> still invoke an operation that has just been blocked/invalidated. The Server <span class="kw must">MUST</span> perform runtime validation on such calls and return a structured error — this is the last line of defense for correctness.</p>
+
+    <h3>7.3 Field-level validation errors</h3>
+    <p>When rejected due to input-validation failure, the Server <span class="kw must">MUST</span> return errors per field, with <code>field</code> taking the corresponding tool parameter name:</p>
+    <div class="codeblock"><div class="codebar"><span class="dot"></span><span class="lang">json</span></div>
+<pre><code class="language-json">{ "code": "validation_failed", "message": "Submission rejected: 2 fields are invalid",
+  "fields": [ { "field": "recipient", "error": "Cannot be empty" },
+              { "field": "amount", "error": "Must be greater than 0" } ] }</code></pre></div>
+
+    <h3>7.4 Error object</h3>
+    <p>A tool error is returned via the MCP tool result's <code>isError: true</code>, with structure <code>{ code, message, ... }</code>.</p>
+    <div class="twrap"><table>
+      <thead><tr><th>code</th><th>Meaning</th><th>Extra fields</th></tr></thead>
+      <tbody>
+        <tr><td><code>stale_state</code></td><td><code>expectedVersion</code> does not match the current one</td><td><code>currentVersion</code></td></tr>
+        <tr><td><code>validation_failed</code></td><td>Input validation failed</td><td><code>fields[]</code></td></tr>
+        <tr><td><code>blocked_by_modal</code></td><td>The target window is blocked by a modal (window-level or app-level)</td><td>—</td></tr>
+        <tr><td><code>window_not_found</code></td><td>The window is already closed / the id does not exist</td><td>—</td></tr>
+        <tr><td><code>action_not_available</code></td><td>That window-level operation is currently unavailable</td><td>—</td></tr>
+        <tr><td><code>action_timeout</code></td><td>The operation timed out without taking effect</td><td>—</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <!-- 8 -->
+  <section id="s8">
+    <h2><span class="num">08</span>Session Lifecycle</h2>
+
+    <h3>8.1 Initial handshake</h3>
+    <p>The <code>instructions</code> the Server returns in <code>initialize</code> are the agent's <b>entry point</b> to understanding this protocol. It <span class="kw should">SHOULD</span> directly adopt the <b>recommended text</b> below (application-specific notes may be appended at the end), so that all agents receive consistent, sufficient guidance:</p>
+    <div class="note quote">
+      You are connected to a "multi-window desktop application" — read its UI and operate it on the user's behalf through the interface below.<br><br>
+      <b>Reading the UI</b>: the single resource is <code>app://windows</code>, and one read gets everything. <code>operableWindowIds</code> = the windows you can operate at this moment (<b>the sole authority; only operate the ones in this list</b>); <code>focusedWindowId</code> = the current foreground window; each of <code>windows[]</code> contains <code>title</code>/<code>modal</code>/<code>ownerId</code>, plus the content <code>summary</code> (a one-sentence overview) + <code>blocks</code> (semantic UI content: text, fields, tables, notices…). Read the <code>summary</code> first to understand the window, then the <code>blocks</code> for details.<br><br>
+      <b>Operating</b>: everything is a window-level tool, named like <code>{winId}__{action}</code>; the list contains only the operations of "currently operable windows" — if you can see it, you can call it. Before acting on a window you can first call its <code>focus</code>, so the user sees which one you are acting on.<br><br>
+      <b>Staying in sync</b>: when you receive an <code>updated</code> for <code>app://windows</code> or a tools-list-changed notification, re-read <code>app://windows</code> before deciding.<br><br>
+      <b>Concurrent writes</b>: the user may be operating at the same time — you are not the only operating party. Attach <code>expectedVersion</code> (the window <code>version</code> you read) to write operations; if <code>stale_state</code> is returned, the UI has been changed, so re-read before deciding.<br><br>
+      <b>Failure</b>: returned via <code>isError</code>, carrying a <code>code</code> (<code>stale_state</code>/<code>validation_failed</code>/<code>blocked_by_modal</code>…); <code>validation_failed</code> explains what is wrong per field, so correct accordingly and retry.<br><br>
+      <b>Large data</b>: a window's <code>state</code> holds only the overview; when you need complete/large data, call the corresponding tool of that window to fetch it (the result is in the returned <code>result</code>).
+    </div>
+        <div class="svgwrap">
+<svg viewBox="0 0 720 116" role="img" aria-label="Initial handshake flow">
+  <defs>
+    <marker id="hs" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="var(--accent)"/></marker>
+  </defs>
+  <rect x="30" y="22" width="200" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="130" y="49" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">① initialize</text>
+  <text x="130" y="68" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--sans)">read instructions</text>
+  <rect x="260" y="22" width="200" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="360" y="49" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">② read app://windows</text>
+  <text x="360" y="68" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--sans)">windows + operability conclusion</text>
+  <rect x="490" y="22" width="200" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="590" y="49" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">③ subscribe</text>
+  <text x="590" y="68" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--mono)">app://windows</text>
+  <line x1="230" y1="54" x2="260" y2="54" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#hs)"/>
+  <line x1="460" y1="54" x2="490" y2="54" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#hs)"/>
+</svg>
+    </div>
+
+    <h3>8.2 Resynchronization after disconnection</h3>
+    <p>The <code>app://windows</code> snapshot is self-contained, so resynchronization <b>does not require</b> event replay — <b>re-reading this single resource is enough to realign</b>:</p>
+        <div class="svgwrap">
+<svg viewBox="0 0 720 116" role="img" aria-label="Resynchronization-after-disconnection flow">
+  <defs>
+    <marker id="rf" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="var(--accent)"/></marker>
+  </defs>
+  <rect x="8" y="22" width="150" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="83" y="49" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">① Reconnect</text>
+  <text x="83" y="68" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--sans)">recover from disconnection</text>
+  <rect x="192" y="22" width="150" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="267" y="49" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">② Re-read</text>
+  <text x="267" y="68" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--mono)">app://windows</text>
+  <rect x="376" y="22" width="150" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="451" y="49" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">③ Resubscribe</text>
+  <text x="451" y="68" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--mono)">app://windows</text>
+  <rect x="560" y="22" width="150" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="635" y="49" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">④ Compare version</text>
+  <text x="635" y="68" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--sans)">locate the changed windows</text>
+  <line x1="158" y1="54" x2="192" y2="54" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#rf)"/>
+  <line x1="342" y1="54" x2="376" y2="54" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#rf)"/>
+  <line x1="526" y1="54" x2="560" y2="54" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#rf)"/>
+</svg>
+    </div>
+
+    <h3>8.3 Notification ordering and atomicity</h3>
+    <ul>
+      <li>The Server <span class="kw must">MUST</span> send a notification only after the state has fully taken effect.</li>
+      <li>Everything (topology / operability / window content / focus) lives in the <b>single</b> resource <code>app://windows</code>, and one read yields a self-consistent snapshot.</li>
+      <li>After receiving a notification the agent <b>re-reads</b> <code>app://windows</code> to obtain a consistent view, without having to infer the type of change itself.</li>
+    </ul>
+  </section>
+
+  <!-- 9 -->
+  <section id="s9">
+    <h2><span class="num">09</span>Handling Large Data</h2>
+    <p>Under local IPC, transmitting ordinary data volumes in full within <code>app://windows</code> poses no pressure at all (see §4), so this protocol is <b>not paginated and not incremental</b>.</p>
+    <p><b>What to do about truly very large data</b> (such as a tens-of-thousands-of-rows table): do not stuff it into <code>state</code>. <code>state</code> holds only the <b>overview/important data</b> (such as the first few rows + a one-sentence note on the total count); <b>the complete data is fetched on demand through that window's tool</b> — when the agent needs it, it calls an action like <code>{winId}__load_…</code>, and the large data is in the returned <code>result</code> (that tool is marked <code>readOnlyHint</code>, see §5.6).</p>
+    <p>This way <code>state</code> stays permanently lightweight (full retransmission is no burden), and large data goes through a tool only once, when the agent actively asks for it, and does not enter subscription pushes. In a sentence: <b>read the overview via a resource, pull large data via a tool</b>.</p>
+  </section>
+
+  <!-- 10 -->
+  <section id="s10">
+    <h2><span class="num">10</span>Multi-Session & Implementation Conventions</h2>
+    <h3>10.1 Multiple clients / multiple sessions</h3>
+    <ul>
+      <li>UI state is <b>globally shared</b> — windows are real, globally unique desktop windows; there is no per-Client independent copy.</li>
+      <li>All agents and the user operate on <b>the same set of windows</b> concurrently. Multiple agents simply reuse the §7.1 optimistic concurrency, with no new mechanism added.</li>
+      <li>The Server <span class="kw must">MUST</span> serialize the execution of operations (one takes effect at a time); notifications <span class="kw must">MUST</span> be broadcast to all connections; subscription relationships are independent per connection.</li>
+      <li>One GUI process = one Server instance, which can serve multiple Clients simultaneously.</li>
+    </ul>
+    <h3>10.2 App-level modals</h3>
+    <ul>
+      <li>Definition: a modal that blocks the entire application and has no parent window, appearing in the index as <code>modal:true</code> + <code>ownerId:null</code>.</li>
+      <li>Effect: when one exists, operability <b>collapses with priority</b> — <code>operableWindowIds</code> retains only the top of the app modal, and everything else is not operable. They can be nested.</li>
+      <li>The Server is responsible for computing the collapse into <code>operableWindowIds</code>; the protocol <b>does not need</b> any additional field for it.</li>
+    </ul>
+    <h3>10.3–10.6 Other conventions</h3>
+    <div class="twrap"><table>
+      <thead><tr><th>Convention</th><th>Requirement</th></tr></thead>
+      <tbody>
+        <tr><td>Identifier stability</td><td>Window <code>id</code> is globally unique, and <code>block.id</code> is unique <b>within a window</b>; both <span class="kw must">MUST</span> be stable and <b>never reused</b> (monotonically increasing / UUID)</td></tr>
+        <tr><td>name-safe characters</td><td>The tool name <code>{winId}__{action}</code> allows only <code>[A-Za-z0-9_-]</code>; when <code>winId</code>/<code>action</code> contains illegal characters, a stable handle mapping <span class="kw must">MUST</span> be maintained</td></tr>
+        <tr><td>Numeric width</td><td>Each window's <code>version</code> <span class="kw must">MUST</span> be a 64-bit monotonic integer, with no wraparound handling</td></tr>
+        <tr><td>Explicitly out of scope for this version</td><td>Permission gates (operation confirmation/authorization), control-level operations (window-level only)</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <!-- 11 -->
+  <section id="s11">
+    <h2><span class="num">11</span>Conformance</h2>
+    <p>A conformant <b>Server</b> <span class="kw must">MUST</span>:</p>
+    <ol class="body">
+      <li>declare the capabilities listed in §3;</li>
+      <li>provide the single resource <code>app://windows</code> (inlining window content), with fields satisfying §4;</li>
+      <li>make <code>operableWindowIds</code> the sole authoritative conclusion on operability, correctly reflecting window-level / app-level modals;</li>
+      <li>have <code>tools/list</code> contain, at any moment, only the available operations of operable windows, and emit <code>tools/list_changed</code> on change;</li>
+      <li>have tool names follow <code>{winId}__{action}</code> with compliant characters;</li>
+      <li>return <code>stale_state</code> for conflicting writes carrying <code>expectedVersion</code>; perform runtime validation for blocked/invalidated writes;</li>
+      <li>send notifications only after the state has taken effect, mapped per §6;</li>
+      <li>serialize the execution of operations and broadcast notifications to all connections;</li>
+      <li>mask <code>sensitive</code> values before exposing them;</li>
+      <li>ensure <code>id</code>/<code>version</code> satisfy §10.3 / §10.5.</li>
+    </ol>
+    <p>A conformant <b>Client</b> <span class="kw should">SHOULD</span>:</p>
+    <ol class="body">
+      <li>treat <code>operableWindowIds</code> as the sole basis for operability;</li>
+      <li>carry <code>expectedVersion</code> on write operations, and correctly handle the error codes of §7.4;</li>
+      <li>re-read <code>app://windows</code> before deciding after receiving a notification, rather than acting on a single mid-stream notification;</li>
+      <li><code>focus</code> a window before operating on it.</li>
+    </ol>
+  </section>
+
+  <!-- 12 -->
+  <section id="s12">
+    <h2><span class="num">12</span>Implementation Mapping (onto MCP methods)</h2>
+    <p>This section grounds the preceding data model on the concrete methods of MCP to eliminate implementation ambiguity — only servers implemented accordingly can be mutually compatible.</p>
+
+    <h3>12.1 Discovering the resource</h3>
+    <div class="twrap"><table>
+      <thead><tr><th>MCP method</th><th>Returns</th></tr></thead>
+      <tbody>
+        <tr><td><code>resources/list</code></td><td>Lists only <b>one</b>: <code>app://windows</code> (fixed, <code>subscribe</code>able). There is no dynamic addition/removal, so <code>resources/list_changed</code> is not needed</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>12.2 The return wrapping of resources/read</h3>
+    <p>Each <code>resources/read</code> returns the corresponding JSON as a single <code>application/json</code> text content:</p>
+    <div class="codeblock"><div class="codebar"><span class="dot"></span><span class="lang">json</span></div>
+<pre><code class="language-json">{
+  "contents": [
+    { "uri": "app://windows",
+      "mimeType": "application/json",
+      "text": "{ ...the app://windows JSON defined in §4.2, inlining all windows... }" }
+  ]
+}</code></pre></div>
+    <p>Just this one resource, this one wrapping (the <code>text</code> holds the complete JSON defined in §4.2).</p>
+
+    <h3>12.3 The return wrapping of tools/call</h3>
+    <ul>
+      <li><b>Success</b>: <code>structuredContent</code> = the ToolResult object of §5.4; <code>isError</code> is omitted or false.</li>
+      <li><b>Failure</b>: <code>isError:true</code>, and the error object of §7.4 is placed in <code>structuredContent</code>.</li>
+      <li><code>content</code>: this protocol does not rely on it; a single text <span class="kw should">SHOULD</span> be placed (repeating the <code>message</code> or the error message) to satisfy MCP's convention that "content provides at least some content", but for its decisions the agent <b>reads only <code>structuredContent</code></b>.</li>
+      <li>Every tool that returns something <span class="kw must">MUST</span> declare an <code>outputSchema</code>.</li>
+    </ul>
+    <p><code>outputSchema</code> example (the protocol's common base fields + the shape of that tool's <code>result</code>):</p>
+    <div class="codeblock"><div class="codebar"><span class="dot"></span><span class="lang">json</span></div>
+<pre><code class="language-json">{
+  "type": "object",
+  "properties": {
+    "message": { "type": "string" },
+    "openedWindowIds": { "type": "array", "items": { "type": "string" } },
+    "result": {
+      "type": "object",
+      "properties": { "balance": { "type": "number" }, "currency": { "type": "string" } }
+    }
+  }
+}</code></pre></div>
+
+    <h3>12.4 winId consistent across all interfaces</h3>
+    <p><code>winId</code> appears in <code>operableWindowIds</code>, <code>ownerId</code>, <code>focusedWindowId</code>, <code>openedWindowIds</code>, and the tool name <code>{winId}__{action}</code> — <b>these must be the same value</b>, so that the agent can correlate across fields and tools (given an id → match a tool, look up a window).</p>
+    <ul>
+      <li>The external <code>winId</code> <span class="kw must">MUST</span> be name-safe (<code>[A-Za-z0-9_-]</code>) and consistent across all interfaces.</li>
+      <li>When the internal window id does not satisfy this (contains spaces / Chinese characters, etc.), the server <span class="kw must">MUST</span> use a stable mapped handle throughout as the external <code>winId</code> — <b>not only mapping it in the tool name</b>; every id field and the tool name all use the same handle.</li>
+    </ul>
+
+    <h3>12.5 Miscellaneous conventions</h3>
+    <ul>
+      <li>Closing a window → only the content of <code>app://windows</code> changes (that window is removed from <code>windows[]</code>), emitting <code>updated</code>; it does not involve resource addition/removal.</li>
+      <li>Empty collections are legal: <code>operableWindowIds</code> being empty (all blocked by an app-level modal) and <code>tools/list</code> being empty are both normal states.</li>
+    </ul>
+  </section>
+
+  <!-- A -->
+  <section id="sa">
+    <h2><span class="num">A</span>Appendix · Full Example</h2>
+    <p><b>Scenario</b>: windows A (Order Editor) and C (Report Details) are open and operable; after A submits, a confirmation modal D1 pops up.</p>
+        <div class="svgwrap">
+<svg viewBox="0 0 720 440" role="img" aria-label="Agent-Server interaction sequence">
+  <defs>
+    <marker id="areq" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="var(--accent)"/></marker>
+    <marker id="ares" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="var(--muted)"/></marker>
+    <marker id="anot" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="var(--warn)"/></marker>
+  </defs>
+  <rect x="12" y="154" width="696" height="114" rx="8" fill="var(--accent-soft)" opacity="0.35"/>
+  <rect x="12" y="288" width="696" height="114" rx="8" fill="var(--accent-soft)" opacity="0.35"/>
+  <line x1="150" y1="48" x2="150" y2="404" stroke="var(--line)" stroke-dasharray="3 4"/>
+  <line x1="560" y1="48" x2="560" y2="404" stroke="var(--line)" stroke-dasharray="3 4"/>
+  <rect x="90" y="14" width="120" height="32" rx="8" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="150" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">Agent</text>
+  <rect x="500" y="14" width="120" height="32" rx="8" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="560" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">Server · GUI</text>
+  <circle cx="26" cy="74" r="9" fill="var(--accent)"/><text x="26" y="77.5" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="var(--sans)">1</text>
+  <text x="355" y="72" text-anchor="middle" class="msg req">read  app://windows</text>
+  <line x1="150" y1="78" x2="560" y2="78" class="ln req" marker-end="url(#areq)"/>
+  <text x="355" y="98" text-anchor="middle" class="msg res">{ operableWindowIds, windows[…inlined content] }</text>
+  <line x1="560" y1="104" x2="150" y2="104" class="ln res" marker-end="url(#ares)"/>
+  <circle cx="26" cy="166" r="9" fill="var(--accent)"/><text x="26" y="169.5" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="var(--sans)">2</text>
+  <text x="355" y="164" text-anchor="middle" class="msg req">call  w-A__submit(expectedVersion=42)</text>
+  <line x1="150" y1="170" x2="560" y2="170" class="ln req" marker-end="url(#areq)"/>
+  <text x="355" y="190" text-anchor="middle" class="msg res">{ openedWindowIds:[w-D1], message }</text>
+  <line x1="560" y1="196" x2="150" y2="196" class="ln res" marker-end="url(#ares)"/>
+  <text x="355" y="216" text-anchor="middle" class="msg not">tools/list_changed · w-A__* → w-D1__*</text>
+  <line x1="560" y1="222" x2="150" y2="222" class="ln not" marker-end="url(#anot)"/>
+  <text x="355" y="242" text-anchor="middle" class="msg not">app://windows updated · operable→[w-D1,w-C]</text>
+  <line x1="560" y1="248" x2="150" y2="248" class="ln not" marker-end="url(#anot)"/>
+  <circle cx="26" cy="300" r="9" fill="var(--accent)"/><text x="26" y="303.5" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="var(--sans)">3</text>
+  <text x="355" y="298" text-anchor="middle" class="msg req">call  w-D1__confirm</text>
+  <line x1="150" y1="304" x2="560" y2="304" class="ln req" marker-end="url(#areq)"/>
+  <text x="355" y="324" text-anchor="middle" class="msg res">D1 closed</text>
+  <line x1="560" y1="330" x2="150" y2="330" class="ln res" marker-end="url(#ares)"/>
+  <text x="355" y="350" text-anchor="middle" class="msg not">tools/list_changed · restored</text>
+  <line x1="560" y1="356" x2="150" y2="356" class="ln not" marker-end="url(#anot)"/>
+  <text x="355" y="376" text-anchor="middle" class="msg not">app://windows updated · operable→[w-A,w-C]</text>
+  <line x1="560" y1="382" x2="150" y2="382" class="ln not" marker-end="url(#anot)"/>
+  <line x1="70" y1="422" x2="104" y2="422" class="ln req" marker-end="url(#areq)"/><text x="110" y="426" class="lg">Request</text>
+  <line x1="200" y1="422" x2="234" y2="422" class="ln res" marker-end="url(#ares)"/><text x="240" y="426" class="lg">Response</text>
+  <line x1="330" y1="422" x2="364" y2="422" class="ln not" marker-end="url(#anot)"/><text x="370" y="426" class="lg">Notification (async broadcast)</text>
+</svg>
+    </div>
+  </section>
+
+  <!-- B -->
+  <section id="sb">
+    <h2><span class="num">B</span>Appendix · Type Reference</h2>
+        <div class="schema-group-title">Resources · state that is read</div>
+    <div class="schema-grid">
+      <div class="schema-card">
+        <div class="sc-head"><span class="sc-name">Windows</span><span class="sc-uri">app://windows</span></div>
+        <div class="sc-fields">
+          <div class="fr"><span class="fn">operableWindowIds</span><span class="ft">string[]</span><span class="fnote">operable windows · the sole authoritative conclusion</span></div>
+          <div class="fr"><span class="fn">focusedWindowId</span><span class="ft">string | null</span><span class="fnote">current foreground window</span></div>
+          <div class="fr"><span class="fn">windows</span><span class="ft">Window[]</span><span class="fnote">all windows · inlined content · order has no semantics</span></div>
+        </div>
+      </div>
+      <div class="schema-card">
+        <div class="sc-head"><span class="sc-name">Window</span><span class="sc-uri">windows[] element</span></div>
+        <div class="sc-fields">
+          <div class="fr"><span class="fn">id</span><span class="ft">string</span><span class="fnote">globally unique · never reused</span></div>
+          <div class="fr"><span class="fn">title</span><span class="ft">string</span><span class="fnote">window title</span></div>
+          <div class="fr"><span class="fn">modal</span><span class="ft">boolean</span><span class="fnote">whether it is modal</span></div>
+          <div class="fr"><span class="fn">ownerId</span><span class="ft">string | null</span><span class="fnote">parent window; null = top-level / app-level modal</span></div>
+          <div class="fr"><span class="fn">version</span><span class="ft">int64</span><span class="fnote">content version · write consistency</span></div>
+          <div class="fr"><span class="fn">summary</span><span class="ft">string?</span><span class="fnote">one-sentence description</span></div>
+          <div class="fr"><span class="fn">blocks</span><span class="ft">Block[]</span><span class="fnote">inlined content · sequence of semantic blocks</span></div>
+        </div>
+      </div>
+      <div class="schema-card wide">
+        <div class="sc-head"><span class="sc-name">Block</span><span class="sc-uri">one of six · all contain type + id?</span></div>
+        <div class="sc-fields">
+          <div class="fr2"><span class="fn">text</span><span class="fshape">{ text }</span></div>
+          <div class="fr2"><span class="fn">fields</span><span class="fshape">{ items: { label, value, sensitive? }[] }</span></div>
+          <div class="fr2"><span class="fn">table</span><span class="fshape">{ columns: string[], rows: any[][], offset?, total? }</span></div>
+          <div class="fr2"><span class="fn">list</span><span class="fshape">{ items: any[], ordered?, offset?, total? }</span></div>
+          <div class="fr2"><span class="fn">notice</span><span class="fshape">{ severity: "info"|"warn"|"error"|"success", text }</span></div>
+          <div class="fr2"><span class="fn">custom</span><span class="fshape">{ payload: any }</span></div>
+        </div>
+        <div class="sc-note">table / list: when truncated, <b>total is required</b>; offset defaults to 0</div>
+      </div>
+    </div>
+
+    <div class="schema-group-title">Tools · actions that are initiated</div>
+    <div class="schema-grid">
+      <div class="schema-card">
+        <div class="sc-head"><span class="sc-name">Call parameters</span><span class="sc-uri">in addition to each tool's own parameters</span></div>
+        <div class="sc-fields">
+          <div class="fr"><span class="fn">expectedVersion</span><span class="ft">int?</span><span class="fnote">the owning window's state.version · optimistic concurrency</span></div>
+        </div>
+      </div>
+      <div class="schema-card">
+        <div class="sc-head"><span class="sc-name">ToolResult</span><span class="sc-uri">success · no ok flag</span></div>
+        <div class="sc-fields">
+          <div class="fr"><span class="fn">message</span><span class="ft">string?</span><span class="fnote">human-readable result</span></div>
+          <div class="fr"><span class="fn">openedWindowIds</span><span class="ft">string[]</span><span class="fnote">new windows opened/popped up · may be several</span></div>
+          <div class="fr"><span class="fn">result</span><span class="ft">object?</span><span class="fnote">tool-specific business result · shape defined by outputSchema</span></div>
+        </div>
+      </div>
+      <div class="schema-card wide">
+        <div class="sc-head"><span class="sc-name">ToolError</span><span class="sc-uri">isError = true</span></div>
+        <div class="sc-fields">
+          <div class="fr"><span class="fn">code</span><span class="ft">string</span><span class="fnote">error code · see below</span></div>
+          <div class="fr"><span class="fn">message</span><span class="ft">string</span><span class="fnote">human-readable</span></div>
+          <div class="fr"><span class="fn">currentVersion</span><span class="ft">int?</span><span class="fnote">when code = stale_state</span></div>
+          <div class="fr"><span class="fn">fields</span><span class="ft">{field,error}[]?</span><span class="fnote">when code = validation_failed</span></div>
+        </div>
+        <div class="sc-note">code ∈ &nbsp; stale_state · validation_failed · blocked_by_modal · window_not_found · action_not_available · action_timeout</div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    MCP GUI Bridge Protocol · v1.0 (Proposed) · 2026-08-13 &nbsp;—&nbsp; An application-layer protocol that exposes a multi-window GUI to AI agents via MCP.
+  </footer>
+</main>
+</div>
+
+<script>
+// JSON syntax highlighting
+function highlightJSON(text){
+  const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const lines = text.split('\n');
+  return lines.map(line=>{
+    let s = line, res='', re=/("(?:[^"\\]|\\.)*")(\s*:)?|(\/\/.*$)|\b(true|false|null)\b|(-?\d+(?:\.\d+)?)/g, m, last=0;
+    while((m=re.exec(s))){
+      res += esc(s.slice(last,m.index));
+      if(m[3]) res += '<span class="tk-com">'+esc(m[3])+'</span>';
+      else if(m[1]){
+        if(m[2]!==undefined && m[2]!=='') res += '<span class="tk-key">'+esc(m[1])+'</span>'+'<span class="tk-punc">'+esc(m[2])+'</span>';
+        else res += '<span class="tk-str">'+esc(m[1])+'</span>';
+      }
+      else if(m[4]) res += '<span class="tk-kw">'+esc(m[4])+'</span>';
+      else if(m[5]) res += '<span class="tk-num">'+esc(m[5])+'</span>';
+      last = re.lastIndex;
+    }
+    res += esc(s.slice(last));
+    return res;
+  }).join('\n');
+}
+document.querySelectorAll('code.language-json').forEach(el=>{
+  el.innerHTML = highlightJSON(el.textContent);
+});
+
+// Theme toggle
+const btn=document.getElementById('themeBtn'), root=document.documentElement;
+const saved=localStorage.getItem('mgb-theme'); if(saved) root.setAttribute('data-theme',saved);
+btn.addEventListener('click',()=>{
+  const t=root.getAttribute('data-theme')==='dark'?'light':'dark';
+  root.setAttribute('data-theme',t); localStorage.setItem('mgb-theme',t);
+});
+
+// TOC scroll highlighting
+const links=[...document.querySelectorAll('.toc a')];
+const map={}; links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
+const obs=new IntersectionObserver(es=>{
+  es.forEach(e=>{ if(e.isIntersecting){
+    links.forEach(l=>l.classList.remove('active'));
+    if(map[e.target.id]) map[e.target.id].classList.add('active');
+  }});
+},{rootMargin:'-10% 0px -80% 0px',threshold:0});
+document.querySelectorAll('section').forEach(s=>obs.observe(s));
+</script>
+</body>
+</html>
