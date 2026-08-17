@@ -176,12 +176,12 @@ where
 {
     // Allocate the id up front (short lock) so `w.window()` is usable inside the
     // decorate closure, which runs WITHOUT holding the state lock.
-    let id = {
+    let win_id = {
         let mut st = inner.state.lock().expect("state mutex poisoned");
         st.alloc_win_id()
     };
     let win = Window {
-        id: id.clone(),
+        id: Arc::from(win_id.as_str()),
         inner: Arc::downgrade(inner),
     };
     let mut builder = WindowBuilder {
@@ -193,25 +193,26 @@ where
     let window_inner = builder.inner;
     {
         let mut st = inner.state.lock().expect("state mutex poisoned");
-        st.insert_window(id.clone(), window_inner);
+        st.insert_window(win_id.clone(), window_inner);
     }
     // Record for automatic openedWindowIds if we are inside a handler.
-    let _ = OPENED.try_with(|c| c.borrow_mut().push(id));
+    let _ = OPENED.try_with(|c| c.borrow_mut().push(win_id));
     inner.signal_dirty();
     win
 }
 
-/// A window handle. Holds only the window id and a weak core reference.
+/// A window handle. Holds only the window id (an `Arc<str>`, so cloning is a
+/// refcount bump — no allocation) and a weak core reference.
 #[derive(Clone)]
 pub struct Window {
-    id: String,
+    id: Arc<str>,
     inner: Weak<Inner>,
 }
 
 impl Window {
     /// The window's `winId` (name-safe; consistent across every interface).
     pub fn id(&self) -> &str {
-        &self.id
+        self.id.as_ref()
     }
 
     /// An [`AppHandle`] backed by the same core (for opening top-level windows
@@ -231,7 +232,7 @@ impl Window {
                 .expect("state mutex poisoned")
                 .operable()
                 .iter()
-                .any(|id| id == &self.id),
+                .any(|id| id.as_str() == self.id.as_ref()),
             None => false,
         }
     }
@@ -246,7 +247,7 @@ impl Window {
                     .expect("state mutex poisoned")
                     .focused
                     .as_deref()
-                    == Some(self.id.as_str())
+                    == Some(self.id.as_ref())
             }
             None => false,
         }
@@ -258,9 +259,13 @@ impl Window {
         F: FnOnce(&mut WindowBuilder),
     {
         match self.inner.upgrade() {
-            Some(inner) => {
-                open_with_inner(&inner, title.into(), true, Some(self.id.clone()), decorate)
-            }
+            Some(inner) => open_with_inner(
+                &inner,
+                title.into(),
+                true,
+                Some(self.id.to_string()),
+                decorate,
+            ),
             None => Window::dangling(),
         }
     }
@@ -284,12 +289,12 @@ impl Window {
     pub fn focus(&self) {
         if let Some(inner) = self.inner.upgrade() {
             inner.mutate(|st| {
-                if st.focused.as_deref() == Some(self.id.as_str())
-                    || !st.windows.contains_key(&self.id)
+                if st.focused.as_deref() == Some(self.id.as_ref())
+                    || !st.windows.contains_key(&*self.id)
                 {
                     ((), false)
                 } else {
-                    st.focused = Some(self.id.clone());
+                    st.focused = Some(self.id.to_string());
                     ((), true)
                 }
             });
@@ -300,7 +305,7 @@ impl Window {
     pub fn set_summary(&self, summary: impl Into<String>) {
         let summary = summary.into();
         if let Some(inner) = self.inner.upgrade() {
-            inner.mutate(|st| match st.windows.get_mut(&self.id) {
+            inner.mutate(|st| match st.windows.get_mut(&*self.id) {
                 Some(w) => {
                     let changed = w.set_summary(Some(summary));
                     ((), changed)
@@ -312,7 +317,7 @@ impl Window {
 
     fn dangling() -> Window {
         Window {
-            id: String::new(),
+            id: Arc::from(""),
             inner: Weak::new(),
         }
     }
@@ -404,9 +409,8 @@ impl WindowBuilder {
     fn add(&mut self, block: Block) -> BlockRef {
         let id = self.inner.push_block(block);
         BlockRef {
-            win: self.win.id.clone(),
-            block: id,
-            inner: self.win.inner.clone(),
+            window: self.win.clone(),
+            block: Arc::from(id.as_str()),
         }
     }
 
@@ -528,7 +532,7 @@ impl<'a, P> ActionBuilder<'a, P> {
 /// Handle to a registered action; toggle availability or remove it.
 #[derive(Clone)]
 pub struct ActionHandle {
-    win: String,
+    win: Arc<str>,
     name: String,
     inner: Weak<Inner>,
 }
@@ -541,7 +545,7 @@ impl ActionHandle {
             inner.mutate(|st| {
                 let changed = st
                     .windows
-                    .get_mut(&self.win)
+                    .get_mut(&*self.win)
                     .and_then(|w| w.actions.get_mut(&self.name))
                     .map(|a| {
                         let changed = a.available != available;
@@ -560,7 +564,7 @@ impl ActionHandle {
             inner.mutate(|st| {
                 let changed = st
                     .windows
-                    .get_mut(&self.win)
+                    .get_mut(&*self.win)
                     .map(|w| w.actions.shift_remove(&self.name).is_some())
                     .unwrap_or(false);
                 ((), changed)
@@ -569,20 +573,21 @@ impl ActionHandle {
     }
 }
 
-/// Internal block reference shared by all typed block handles.
+/// Internal block reference shared by all typed block handles. Reuses the
+/// window handle (id + core) and adds only the block id; every field is an
+/// `Arc`/`Weak`, so cloning is refcount bumps with no allocation.
 #[derive(Clone)]
 pub(crate) struct BlockRef {
-    win: String,
-    block: String,
-    inner: Weak<Inner>,
+    window: Window,
+    block: Arc<str>,
 }
 
 impl BlockRef {
     /// Run `f` against this block's window, passing the block id (borrowed, no
     /// clone). Runs synchronously under the state lock.
     fn mutate(&self, f: impl FnOnce(&mut WindowInner, &str) -> bool) {
-        if let Some(inner) = self.inner.upgrade() {
-            inner.mutate(|st| match st.windows.get_mut(&self.win) {
+        if let Some(inner) = self.window.inner.upgrade() {
+            inner.mutate(|st| match st.windows.get_mut(self.window.id.as_ref()) {
                 Some(w) => {
                     let changed = f(w, &self.block);
                     ((), changed)
