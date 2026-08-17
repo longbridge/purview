@@ -58,7 +58,7 @@ impl Ui {
 /// Declarative sugar marking a synchronous closure to run entirely on the main
 /// thread.
 ///
-/// Used as `w.on_close(on_ui(|| real.destroy()))` or `.on(on_ui(|p| { ... }))`.
+/// Used as `.on(on_ui(|p| { ... }))`.
 /// The library treats it as `ui.run(f).await`, removing the
 /// `async |ui| ui.run(..).await` triple wrapping.
 pub struct OnUi<G>(pub(crate) G);
@@ -72,17 +72,17 @@ pub struct OnUi<G>(pub(crate) G);
 /// use mcp_gui_bridge::{ActionError, GuiBridge, on_ui};
 ///
 /// let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-/// app.open("Panel", |w| {
-///     let win = w.window();
-///     // A pure-UI action, run entirely on the main thread.
-///     w.action("refresh", "Refresh")
-///         .on(on_ui(|_p| Ok::<_, ActionError>("refreshed")));
-///     // close/focus are ordinary actions you define yourself:
-///     w.action("close", "Close").on(on_ui(move |_p| {
-///         win.close(); // projection bookkeeping
-///         Ok::<_, ActionError>("closed")
-///     }));
-/// });
+/// let win = app.open("Panel");
+/// // A pure-UI action, run entirely on the main thread.
+/// win.actions()
+///     .add("refresh", "Refresh")
+///     .on(on_ui(|_p| Ok::<_, ActionError>("refreshed")));
+/// // `close` is an ordinary action you define yourself:
+/// let closer = win.clone();
+/// win.actions().add("close", "Close").on(on_ui(move |_p| {
+///     closer.close(); // projection bookkeeping
+///     Ok::<_, ActionError>("closed")
+/// }));
 /// ```
 pub fn on_ui<G>(g: G) -> OnUi<G> {
     OnUi(g)

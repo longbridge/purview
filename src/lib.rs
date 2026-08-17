@@ -2,19 +2,20 @@
 #![warn(missing_docs)]
 
 //! Expose a multi-window GUI to AI agents over MCP, implementing the
-//! **MCP GUI Bridge Protocol v1.0** (see `docs/mcp-gui-bridge-spec.html`).
+//! **MCP GUI Bridge Protocol v1.0** (see `docs/spec.html`).
 //! Built on [`rmcp`](https://crates.io/crates/rmcp) 3.1.
 //!
 //! # Mental model
 //!
 //! The library keeps a **projection** of your real GUI: a set of windows, each
-//! carrying semantic `blocks` (text / fields / tables / lists / notices /
-//! custom). You never build protocol messages; you describe windows and their
+//! carrying semantic `blocks` (text / fields / tables / lists / notices / media
+//! / custom). You never build protocol messages; you describe windows and their
 //! content, and the library serves them. Two flows:
 //!
-//! - **Read side (GUI → library).** Fill each window's initial content in
-//!   [`AppHandle::open`], then keep it current by calling the typed block
-//!   handles ([`FieldsHandle::set`], [`TableHandle::push_row`], …) and
+//! - **Read side (GUI → library).** [`AppHandle::open`] returns a [`Window`];
+//!   fill its initial content via [`Window::blocks`] ([`Blocks::fields`],
+//!   [`Blocks::table`], …), then keep it current through the typed handles they
+//!   return ([`FieldsHandle::set`], [`TableHandle::push_row`], …) and
 //!   [`Window::set_summary`] from your UI's change events. **This is the only
 //!   place blocks change.**
 //! - **Write side (agent → GUI).** Each window-level action becomes an MCP tool
@@ -47,35 +48,38 @@
 //!
 //! ## 2. Declare windows: initial state + actions
 //!
-//! `app.open(title, |w| { … })` runs the decorate closure synchronously.
-//! `w.window()` gives a [`Window`] handle to capture into action handlers;
-//! block constructors return typed handles you keep for step 3.
+//! `app.open(title)` returns a [`Window`] handle. Fill it via
+//! [`Window::blocks`] (each block method returns a typed handle you keep for
+//! step 3) and register actions via [`Window::actions`]. Clone the handle to
+//! capture it into an action handler.
 //!
 //! ```
 //! # use mcp_gui_bridge::{ActionError, GuiBridge, Severity, on_ui};
 //! # let (bridge, app) = GuiBridge::builder(|task| task()).build();
-//! let mut form = None;
-//! let win = app.open("Order", |w| {
-//!     let win = w.window(); // capture for the handler
-//!     w.summary("Editing order #12345");
-//!     form = Some(w.fields([("Recipient", ""), ("Amount", "$100.00")]));
-//!     w.notice(Severity::Error, "Recipient is required");
+//! let win = app.open("Order");
+//! win.set_summary("Editing order #12345");
+//! let form = win
+//!     .blocks()
+//!     .fields([("Recipient", ""), ("Amount", "$100.00")]);
+//! win.blocks()
+//!     .notice(Severity::Error, "Recipient is required");
 //!
-//!     w.action("submit", "Submit order")
-//!         .destructive() // → destructiveHint
-//!         .on(on_ui(move |_p| {
-//!             // pure-UI action, main thread
-//!             let _d1 = win.open_modal("Confirm", |_d| {}); // openedWindowIds auto
-//!             Ok::<_, ActionError>("submitted, confirmation opened")
-//!         }));
-//!
-//!     // close/focus are not special — define them as ordinary actions:
-//!     let closer = w.window();
-//!     w.action("close", "Close").on(on_ui(move |_p| {
-//!         closer.close(); // projection bookkeeping
-//!         Ok::<_, ActionError>("closed")
+//! let opener = win.clone();
+//! win.actions()
+//!     .add("submit", "Submit order")
+//!     .destructive() // → destructiveHint
+//!     .on(on_ui(move |_p| {
+//!         // pure-UI action, main thread
+//!         let _d1 = opener.open_modal("Confirm"); // openedWindowIds auto
+//!         Ok::<_, ActionError>("submitted, confirmation opened")
 //!     }));
-//! });
+//!
+//! // `close` is not special — define it as an ordinary action:
+//! let closer = win.clone();
+//! win.actions().add("close", "Close").on(on_ui(move |_p| {
+//!     closer.close(); // projection bookkeeping
+//!     Ok::<_, ActionError>("closed")
+//! }));
 //! # let _ = (win, form, bridge);
 //! ```
 //!
@@ -168,8 +172,8 @@ pub use crate::{
     builder::{GuiBridge, GuiBridgeBuilder, RunningBridge},
     error::{ActionError, ErrorCode, FieldError, ServeError},
     handle::{
-        ActionBuilder, ActionHandle, AppHandle, BlockHandle, FieldsHandle, ListHandle,
-        NoticeHandle, TableHandle, TextHandle, Window, WindowBuilder,
+        ActionBuilder, ActionHandle, Actions, AppHandle, BlockHandle, BlockRef, Blocks,
+        FieldsHandle, ListHandle, MediaHandle, NoticeHandle, TableHandle, TextHandle, Window,
     },
     model::{Outcome, WindowOut, WindowsSnapshot},
     ui::{OnUi, Ui, on_ui},

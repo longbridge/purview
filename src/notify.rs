@@ -1,7 +1,10 @@
 //! Peer registry plus the notifier task that turns internal "dirty" signals
 //! into `resources/updated` and `tools/list_changed` broadcasts (§6 / §10.1).
 
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use rmcp::{Peer, model::ResourceUpdatedNotificationParam, service::RoleServer};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -10,6 +13,13 @@ use crate::handle::Inner;
 
 /// The canonical resource uri (§4.1).
 pub(crate) const WINDOWS_URI: &str = "app://windows";
+
+/// Debounce window: after the first dirty signal we wait this long for a burst
+/// of rapid mutations to settle, so a multi-step build (`open` + several
+/// `add_*` + `action`, or a `clear_*` + rebuild) collapses into a single
+/// broadcast. It also shrinks the window in which a concurrent reader could
+/// observe a half-built window. Small enough to be imperceptible to an agent.
+const DEBOUNCE: Duration = Duration::from_millis(10);
 
 /// Registry of connected peers; notifications are broadcast to all of them
 /// (multi-session, §10.1).
@@ -44,7 +54,9 @@ pub(crate) async fn run_notifier(inner: Arc<Inner>, mut rx: UnboundedReceiver<()
         .tools_signature();
 
     while rx.recv().await.is_some() {
-        // Coalesce any additional pending signals into this round.
+        // Debounce: let a burst of rapid mutations settle, then coalesce every
+        // signal enqueued during the window into this single round.
+        tokio::time::sleep(DEBOUNCE).await;
         while rx.try_recv().is_ok() {}
 
         let sig = inner

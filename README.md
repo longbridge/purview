@@ -2,7 +2,7 @@
 
 A Rust framework for exposing a multi-window GUI to AI agents over the
 [Model Context Protocol](https://modelcontextprotocol.io), implementing the
-**MCP GUI Bridge Protocol v1.0** (see [`docs/mcp-gui-bridge-spec.html`](docs/mcp-gui-bridge-spec.html)).
+**MCP GUI Bridge Protocol v1.0** (see [`docs/spec.html`](docs/spec.html)).
 
 Built on the official Rust SDK [`rmcp`](https://crates.io/crates/rmcp) 3.1.
 
@@ -33,55 +33,80 @@ plumbing so you only describe your UI:
   the main thread through one registered hop (the `GuiBridge::builder(...)`
   closure + `on_ui` /
   `Ui::run`).
-- **Projection model**: `blocks` are a read-model of the real GUI. You fill
-  initial values at `open`, maintain them via typed block handles on UI changes,
-  and your action handlers trigger real operations (they don't poke the
-  projection directly).
+- **Projection model**: `blocks` are a read-model of the real GUI. `app.open`
+  returns a `Window` you fill with initial values, maintain via typed block
+  handles on UI changes, and your action handlers trigger real operations (they
+  don't poke the projection directly).
 
 ## Quick start
 
-```rust
-use mcp_gui_bridge::{ActionError, GuiBridge, Severity, on_ui};
-
-#[tokio::main]
-async fn main() -> Result<(), mcp_gui_bridge::ServeError> {
-    // Required: how to post work onto the UI main thread.
-    // For a headless build, pass `|task| task()` to run inline.
-    let (bridge, app) = GuiBridge::builder(|task| my_main_loop.post(task))
-        .instructions_append("This is an order management app.")
-        .build();
-
-    // Declare a window: initial content + a window-level action.
-    let win = app.open("Order", |w| {
-        let win = w.window(); // capture for the handler
-        w.summary("Editing order #12345, recipient empty");
-        let form = w.fields([("Recipient", ""), ("Amount", "$100.00")]);
-        let err = w.notice(Severity::Error, "Recipient is required");
-
-        w.action("submit", "Submit order")
-            .destructive()
-            .on(on_ui(move |_p| {
-                // Trigger real business logic here; on success, open a modal.
-                win.open_modal("Confirm", |_d| {});
-                let _ = (&form, &err);
-                Ok::<_, ActionError>("submitted, confirmation opened")
-            }));
-        // close/focus are not special: define them as ordinary actions if you
-        // want them (the handler calls win.close() / win.focus()).
-    });
-    let _ = win;
-
-    bridge.serve_stdio().await
-}
-```
-
-Maintain the projection from your UI's change events:
+The bridge is a projection of your real GUI, so you drive it from your GUI's own
+window events. The snippet below is pseudocode for the GUI side (`gui.*`,
+`real_window.*`) around the real `mcp_gui_bridge` calls.
 
 ```rust,ignore
-// When the real UI value changes (human input, background load, ...):
-form.set("Recipient", "Alice");
-win.set_summary("Order #12345 ready to submit");
+use mcp_gui_bridge::{ActionError, GuiBridge, Severity, on_ui};
+
+// 1. At startup: build the bridge and start serving.
+//    The closure is how the library posts work onto YOUR UI main thread
+//    (pass `|task| task()` for a headless build to run inline).
+let (bridge, app) = GuiBridge::builder(|task| gui.run_on_main_thread(task))
+    .instructions_append("This is an order management app.")
+    .build();
+tokio::spawn(bridge.serve_stdio()); // or serve_http(addr)
+
+// 2. When YOUR real window opens: create the bridge window, fill its initial
+//    state, and register its actions. `open` returns a `Window` handle you
+//    mutate directly; keep it and the block handles on your GUI component.
+gui.on_window_open(move |real_window| {
+    let win = app.open("Order");
+    win.set_summary("Editing order #12345, recipient empty");
+    let form = win.blocks().fields([("Recipient", ""), ("Amount", "$100.00")]);
+    let err = win.blocks().notice(Severity::Error, "Recipient is required");
+
+    // An action maps to a real operation. Trigger business logic here;
+    // don't poke the projection directly from the handler.
+    win.actions().add("submit", "Submit order")
+        .destructive()
+        .on(on_ui(move |_p| {
+            real_window.click_submit_button();
+            Ok::<_, ActionError>("submitted")
+        }));
+
+    // 3. While open: mirror real UI changes into the projection.
+    real_window.on_field_change(move |label, value| form.set(label, value));
+    real_window.on_status_change({ let win = win.clone(); move |s| win.set_summary(s) });
+    real_window.on_error(move |msg| err.set(Severity::Error, msg));
+
+    // 4. When YOUR real window closes: close the bridge window. Idempotent;
+    //    also removes any modal descendants and recomputes operability.
+    real_window.on_close(move || win.close());
+});
 ```
+
+`close` is not a special protocol action. To let the agent close a window,
+define an ordinary action whose handler calls `win.close()` — the same method
+your GUI's window-closed event calls. A "bring to front" action is the same
+pattern: an ordinary action that raises the real window.
+
+## Window lifecycle
+
+A bridge `Window` mirrors one real GUI window. Drive its lifecycle from your
+GUI's own window events so the projection always matches what's on screen:
+
+- **On real window open** — call `app.open(...)` (or `win.open_modal(...)` /
+  `app.open_app_modal(...)` for modals) to create the bridge window. It returns
+  a `Window`; fill the **initial state** with `win.set_summary(...)` and the
+  `win.blocks().*(...)` methods, and **register actions** with
+  `win.actions().add(...)`. Keep the `Window` and the block handles alongside
+  your GUI component.
+- **While open** — keep the projection in sync from your UI's change events:
+  `form.set(...)` / `win.set_summary(...)` on value changes, and
+  `action.set_available(...)` as actions enable/disable. To rebuild content
+  wholesale, `win.blocks().clear()` / `win.actions().clear()` then add again.
+- **On real window close** — call `Window::close()`. It removes the window and
+  its modal descendants, recomputes operability, and notifies clients. It's
+  idempotent, so calling it once from your window-closed event is enough.
 
 ## Transports
 

@@ -289,7 +289,6 @@ operable set = { A, D2, C }</code></pre></div>
       <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
       <tbody>
         <tr><td><code>operableWindowIds</code></td><td>string[]</td><td class="req y">Yes</td><td><b>The single authoritative conclusion</b>: the ids of the windows operable at this moment. Modal chains and app-level collapse are already accounted for</td></tr>
-        <tr><td><code>focusedWindowId</code></td><td>string | null</td><td class="req s">Should</td><td>The id of the currently <b>foreground / active</b> window; it changes as the foreground window changes (e.g. via an implementation's focus action), and it may be <code>null</code> (the application as a whole has lost focus). <b>Unrelated to operability</b> — focus does not determine whether a window can be operated (see §2). A change to it emits only <code>updated</code></td></tr>
         <tr><td><code>windows</code></td><td>Window[]</td><td class="req y">Yes</td><td>All windows, each <b>inlining its content</b> (see the Window object below); <b>the array order has no semantics</b> (it does not represent stacking / z-order, do not rely on the order)</td></tr>
       </tbody>
     </table></div>
@@ -310,7 +309,6 @@ operable set = { A, D2, C }</code></pre></div>
     <div class="codeblock"><div class="codebar"><span class="dot"></span><span class="lang">json</span></div>
 <pre><code class="language-json">{
   "operableWindowIds": ["w-A"],
-  "focusedWindowId": "w-A",
   "windows": [
     { "id": "w-A", "title": "Order Editor", "modal": false, "ownerId": null,
       "version": 42, "summary": "Editing order #12345, recipient not yet filled in",
@@ -343,6 +341,7 @@ operable set = { A, D2, C }</code></pre></div>
         <tr><td><code>table</code></td><td>Table</td><td><code>columns: string[]</code>, <code>rows: any[][]</code></td></tr>
         <tr><td><code>list</code></td><td>List</td><td><code>items: any[]</code>, <code>ordered?</code></td></tr>
         <tr><td><code>notice</code></td><td>Status notice</td><td><code>severity: info|warn|error|success</code>, <code>text</code></td></tr>
+        <tr><td><code>media</code></td><td>Image / screenshot / chart</td><td><code>mimeType: string</code>, <code>url: string</code>, <code>alt?</code></td></tr>
         <tr><td><code>custom</code></td><td>Fallback for arbitrary structures</td><td><code>payload: any</code></td></tr>
       </tbody>
     </table></div>
@@ -394,6 +393,16 @@ operable set = { A, D2, C }</code></pre></div>
       </tbody>
     </table></div>
 
+    <p><b><code>media</code></b> · image / screenshot / chart (read-side rich media)</p>
+    <div class="twrap"><table>
+      <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>mimeType</code></td><td>string</td><td class="req y">Yes</td><td>The media MIME type, such as <code>image/png</code>.</td></tr>
+        <tr><td><code>url</code></td><td>string</td><td class="req y">Yes</td><td>Where to fetch it: an <code>https://</code> / <code>file://</code> URL, or an inline <code>data:&lt;mime&gt;;base64,…</code> URL.</td></tr>
+        <tr><td><code>alt</code></td><td>string</td><td class="req s">Should</td><td>A text description — the <b>semantic fallback</b> so a non-visual agent still understands what the media shows.</td></tr>
+      </tbody>
+    </table></div>
+
     <p><b><code>custom</code></b> · fallback</p>
     <div class="twrap"><table>
       <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
@@ -405,7 +414,7 @@ operable set = { A, D2, C }</code></pre></div>
       <li><code>custom</code> is a safety valve: put content that cannot be categorized here first; when a certain kind appears repeatedly it <span class="kw should">SHOULD</span> be promoted to a formal primitive.</li>
       <li><b>Large data goes through a tool</b>: <code>state</code> holds only the overview/important data; a window's complete or very large data <b>does not go into <code>blocks</code></b>, and is <b>fetched on demand through that window's tool</b> (see §9).</li>
     </ul>
-    <p><b>Candidate primitives</b> (not required in this version): <code>section</code> (partition nesting), <code>media</code> (images/charts), <code>progress</code> (progress).</p>
+    <p><b>Candidate primitives</b> (not required in this version): <code>section</code> (partition nesting), <code>progress</code> (progress).</p>
     <div class="codeblock"><div class="codebar"><span class="dot"></span><span class="lang">json</span></div>
 <pre><code class="language-json">{
   "version": 42,
@@ -457,7 +466,7 @@ operable set = { A, D2, C }</code></pre></div>
 
     <h3>5.3 No reserved operations</h3>
     <p>The protocol <b>reserves no operation names</b>. Every operation — including common ones like closing a window, bringing it to the front, switching views, or opening a new window — is <b>application-specific</b> and exposed as an ordinary window-level / app-level action. There are no special-cased actions; an implementation defines exactly the actions it wants, each with its own name, parameters, and semantics.</p>
-    <p><b>Common conventional actions</b> (ordinary actions, named at the implementation's discretion): close a window <code>w-A__close</code> (closing a modal yields the top back to the previous level), bring a window to the front <code>w-A__focus</code> (which updates <code>focusedWindowId</code>), switch view <code>w-A__switch_tab</code>, open a new window <code>app__new_report</code> — the last returns the new window id in its return value (see §5.4). A client <span class="kw may">MAY</span> call a window's focus-style action before operating on it, to keep the human and the machine looking at the same place, when the implementation provides one.</p>
+    <p><b>Common conventional actions</b> (ordinary actions, named at the implementation's discretion): close a window <code>w-A__close</code> (closing a modal yields the top back to the previous level), bring a window to the front <code>w-A__focus</code>, switch view <code>w-A__switch_tab</code>, open a new window <code>app__new_report</code> — the last returns the new window id in its return value (see §5.4). A client <span class="kw may">MAY</span> call a window's focus-style action before operating on it, to keep the human and the machine looking at the same place, when the implementation provides one.</p>
 
     <h3>5.4 Return values and failure</h3>
     <p>GUI operations often trigger an asynchronous timeline. A tool <span class="kw must">MUST</span> return only <b>after the operation has taken effect</b>, and <span class="kw should">SHOULD</span> include the final result and any subsequent UI hints. On <b>success</b> it returns the following fields — returning normally already indicates success, and there is <b>no <code>ok</code> boolean flag</b>:</p>
@@ -501,12 +510,11 @@ operable set = { A, D2, C }</code></pre></div>
         <tr><td>Open/close a window, modal popped up/closed</td><td><code>app://windows</code> <code>updated</code>; if the operable set changes → an additional <code>tools/list_changed</code></td></tr>
         <tr><td>Data change within a window</td><td><code>app://windows</code> <code>updated</code> (that window's <code>version++</code>)</td></tr>
         <tr><td>Change in the availability of a window-level operation</td><td><code>tools/list_changed</code></td></tr>
-        <tr><td>Focus switch</td><td><code>app://windows</code> <code>updated</code> (<code>focusedWindowId</code> changes)</td></tr>
       </tbody>
     </table></div>
     <div class="note">
       <b>Just two notifications</b><br>
-      <code>resources/updated</code> = the content of the single resource <code>app://windows</code> changed — topology / operability / window content / focus, any change goes through it;<br>
+      <code>resources/updated</code> = the content of the single resource <code>app://windows</code> changed — topology / operability / window content, any change goes through it;<br>
       <code>tools/list_changed</code> = the set of operable windows, or the available operations of some window, changed. On receiving either → re-read <code>app://windows</code>.
     </div>
   </section>
@@ -556,7 +564,7 @@ operable set = { A, D2, C }</code></pre></div>
     <p>The <code>instructions</code> the Server returns in <code>initialize</code> are the agent's <b>entry point</b> to understanding this protocol. It <span class="kw should">SHOULD</span> directly adopt the <b>recommended text</b> below (application-specific notes may be appended at the end), so that all agents receive consistent, sufficient guidance:</p>
     <div class="note quote">
       You are connected to a "multi-window desktop application" — read its UI and operate it on the user's behalf through the interface below.<br><br>
-      <b>Reading the UI</b>: the single resource is <code>app://windows</code>, and one read gets everything. <code>operableWindowIds</code> = the windows you can operate at this moment (<b>the sole authority; only operate the ones in this list</b>); <code>focusedWindowId</code> = the current foreground window; each of <code>windows[]</code> contains <code>title</code>/<code>modal</code>/<code>ownerId</code>, plus the content <code>summary</code> (a one-sentence overview) + <code>blocks</code> (semantic UI content: text, fields, tables, notices…). Read the <code>summary</code> first to understand the window, then the <code>blocks</code> for details.<br><br>
+      <b>Reading the UI</b>: the single resource is <code>app://windows</code>, and one read gets everything. <code>operableWindowIds</code> = the windows you can operate at this moment (<b>the sole authority; only operate the ones in this list</b>); each of <code>windows[]</code> contains <code>title</code>/<code>modal</code>/<code>ownerId</code>, plus the content <code>summary</code> (a one-sentence overview) + <code>blocks</code> (semantic UI content: text, fields, tables, notices, media…). Read the <code>summary</code> first to understand the window, then the <code>blocks</code> for details.<br><br>
       <b>Operating</b>: everything is a window-level tool, named like <code>{winId}__{action}</code>; the list contains only the operations of "currently operable windows" — if you can see it, you can call it. If a window exposes a focus-style action, call it before acting so the user sees which one you are working on.<br><br>
       <b>Staying in sync</b>: when you receive an <code>updated</code> for <code>app://windows</code> or a tools-list-changed notification, re-read <code>app://windows</code> before deciding.<br><br>
       <b>Concurrent writes</b>: the user may be operating at the same time — you are not the only operating party. Attach <code>expectedVersion</code> (the window <code>version</code> you read) to write operations; if <code>stale_state</code> is returned, the UI has been changed, so re-read before deciding.<br><br>
@@ -610,7 +618,7 @@ operable set = { A, D2, C }</code></pre></div>
     <h3>8.3 Notification ordering and atomicity</h3>
     <ul>
       <li>The Server <span class="kw must">MUST</span> send a notification only after the state has fully taken effect.</li>
-      <li>Everything (topology / operability / window content / focus) lives in the <b>single</b> resource <code>app://windows</code>, and one read yields a self-consistent snapshot.</li>
+      <li>Everything (topology / operability / window content) lives in the <b>single</b> resource <code>app://windows</code>, and one read yields a self-consistent snapshot.</li>
       <li>After receiving a notification the agent <b>re-reads</b> <code>app://windows</code> to obtain a consistent view, without having to infer the type of change itself.</li>
     </ul>
   </section>
@@ -723,7 +731,7 @@ operable set = { A, D2, C }</code></pre></div>
 }</code></pre></div>
 
     <h3>12.4 winId consistent across all interfaces</h3>
-    <p><code>winId</code> appears in <code>operableWindowIds</code>, <code>ownerId</code>, <code>focusedWindowId</code>, <code>openedWindowIds</code>, and the tool name <code>{winId}__{action}</code> — <b>these must be the same value</b>, so that the agent can correlate across fields and tools (given an id → match a tool, look up a window).</p>
+    <p><code>winId</code> appears in <code>operableWindowIds</code>, <code>ownerId</code>, <code>openedWindowIds</code>, and the tool name <code>{winId}__{action}</code> — <b>these must be the same value</b>, so that the agent can correlate across fields and tools (given an id → match a tool, look up a window).</p>
     <ul>
       <li>The external <code>winId</code> <span class="kw must">MUST</span> be name-safe (<code>[A-Za-z0-9_-]</code>) and consistent across all interfaces.</li>
       <li>When the internal window id does not satisfy this (contains spaces / Chinese characters, etc.), the server <span class="kw must">MUST</span> use a stable mapped handle throughout as the external <code>winId</code> — <b>not only mapping it in the tool name</b>; every id field and the tool name all use the same handle.</li>
@@ -794,7 +802,6 @@ operable set = { A, D2, C }</code></pre></div>
         <div class="sc-head"><span class="sc-name">Windows</span><span class="sc-uri">app://windows</span></div>
         <div class="sc-fields">
           <div class="fr"><span class="fn">operableWindowIds</span><span class="ft">string[]</span><span class="fnote">operable windows · the sole authoritative conclusion</span></div>
-          <div class="fr"><span class="fn">focusedWindowId</span><span class="ft">string | null</span><span class="fnote">current foreground window</span></div>
           <div class="fr"><span class="fn">windows</span><span class="ft">Window[]</span><span class="fnote">all windows · inlined content · order has no semantics</span></div>
         </div>
       </div>
@@ -811,13 +818,14 @@ operable set = { A, D2, C }</code></pre></div>
         </div>
       </div>
       <div class="schema-card wide">
-        <div class="sc-head"><span class="sc-name">Block</span><span class="sc-uri">one of six · all contain type + id?</span></div>
+        <div class="sc-head"><span class="sc-name">Block</span><span class="sc-uri">one of seven · all contain type + id?</span></div>
         <div class="sc-fields">
           <div class="fr2"><span class="fn">text</span><span class="fshape">{ text }</span></div>
           <div class="fr2"><span class="fn">fields</span><span class="fshape">{ items: { label, value, sensitive? }[] }</span></div>
           <div class="fr2"><span class="fn">table</span><span class="fshape">{ columns: string[], rows: any[][], offset?, total? }</span></div>
           <div class="fr2"><span class="fn">list</span><span class="fshape">{ items: any[], ordered?, offset?, total? }</span></div>
           <div class="fr2"><span class="fn">notice</span><span class="fshape">{ severity: "info"|"warn"|"error"|"success", text }</span></div>
+          <div class="fr2"><span class="fn">media</span><span class="fshape">{ mimeType: string, url: string, alt? }</span></div>
           <div class="fr2"><span class="fn">custom</span><span class="fshape">{ payload: any }</span></div>
         </div>
         <div class="sc-note">table / list: when truncated, <b>total is required</b>; offset defaults to 0</div>

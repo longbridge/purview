@@ -13,6 +13,23 @@ use crate::{
     model::{WindowOut, WindowsSnapshot},
 };
 
+/// One available action's listed metadata, compared to detect
+/// `tools/list_changed` (name, title, and description all appear in
+/// `tools/list`).
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct ActionSig {
+    name: String,
+    title: String,
+    description: String,
+}
+
+/// One operable window's tool surface: its id and its available actions' sigs.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct WindowToolSig {
+    win_id: String,
+    actions: Vec<ActionSig>,
+}
+
 /// One window's internal state.
 pub(crate) struct WindowInner {
     pub title: String,
@@ -148,6 +165,262 @@ impl WindowInner {
         false
     }
 
+    /// Replace a whole row of a `table` block (out-of-range is a no-op).
+    pub(crate) fn set_table_row(
+        &mut self,
+        block_id: &str,
+        index: usize,
+        cells: Vec<Value>,
+    ) -> bool {
+        let Some(i) = self.block_index(block_id) else {
+            return false;
+        };
+        if let Block::Table { rows, .. } = &mut self.blocks[i]
+            && let Some(row) = rows.get_mut(index)
+        {
+            if *row == cells {
+                return false;
+            }
+            *row = cells;
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Set a single cell of a `table` block (out-of-range is a no-op).
+    pub(crate) fn set_table_cell(
+        &mut self,
+        block_id: &str,
+        row: usize,
+        col: usize,
+        value: Value,
+    ) -> bool {
+        let Some(i) = self.block_index(block_id) else {
+            return false;
+        };
+        if let Block::Table { rows, .. } = &mut self.blocks[i]
+            && let Some(cell) = rows.get_mut(row).and_then(|r| r.get_mut(col))
+        {
+            if *cell == value {
+                return false;
+            }
+            *cell = value;
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Remove a row of a `table` block by index (out-of-range is a no-op).
+    pub(crate) fn remove_table_row(&mut self, block_id: &str, index: usize) -> bool {
+        let Some(i) = self.block_index(block_id) else {
+            return false;
+        };
+        if let Block::Table { rows, .. } = &mut self.blocks[i]
+            && index < rows.len()
+        {
+            rows.remove(index);
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Remove every row of a `table` block (keeps its columns).
+    pub(crate) fn clear_table_rows(&mut self, block_id: &str) -> bool {
+        let Some(i) = self.block_index(block_id) else {
+            return false;
+        };
+        if let Block::Table { rows, .. } = &mut self.blocks[i]
+            && !rows.is_empty()
+        {
+            rows.clear();
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Set the truncation window (§9) of a `table` block.
+    pub(crate) fn set_table_truncation(&mut self, block_id: &str, offset: u64, total: u64) -> bool {
+        let Some(i) = self.block_index(block_id) else {
+            return false;
+        };
+        if let Block::Table {
+            offset: o,
+            total: t,
+            ..
+        } = &mut self.blocks[i]
+        {
+            if *o == Some(offset) && *t == Some(total) {
+                return false;
+            }
+            *o = Some(offset);
+            *t = Some(total);
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Replace a single item of a `list` block (out-of-range is a no-op).
+    pub(crate) fn set_list_item(&mut self, block_id: &str, index: usize, item: Value) -> bool {
+        let Some(i) = self.block_index(block_id) else {
+            return false;
+        };
+        if let Block::List { items, .. } = &mut self.blocks[i]
+            && let Some(slot) = items.get_mut(index)
+        {
+            if *slot == item {
+                return false;
+            }
+            *slot = item;
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Remove an item of a `list` block by index (out-of-range is a no-op).
+    pub(crate) fn remove_list_item(&mut self, block_id: &str, index: usize) -> bool {
+        let Some(i) = self.block_index(block_id) else {
+            return false;
+        };
+        if let Block::List { items, .. } = &mut self.blocks[i]
+            && index < items.len()
+        {
+            items.remove(index);
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Remove every item of a `list` block.
+    pub(crate) fn clear_list_items(&mut self, block_id: &str) -> bool {
+        let Some(i) = self.block_index(block_id) else {
+            return false;
+        };
+        if let Block::List { items, .. } = &mut self.blocks[i]
+            && !items.is_empty()
+        {
+            items.clear();
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Set the truncation window (§9) of a `list` block.
+    pub(crate) fn set_list_truncation(&mut self, block_id: &str, offset: u64, total: u64) -> bool {
+        let Some(i) = self.block_index(block_id) else {
+            return false;
+        };
+        if let Block::List {
+            offset: o,
+            total: t,
+            ..
+        } = &mut self.blocks[i]
+        {
+            if *o == Some(offset) && *t == Some(total) {
+                return false;
+            }
+            *o = Some(offset);
+            *t = Some(total);
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Remove a single field of a `fields` block by label.
+    pub(crate) fn remove_field(&mut self, block_id: &str, label: &str) -> bool {
+        let Some(i) = self.block_index(block_id) else {
+            return false;
+        };
+        if let Block::Fields { items, .. } = &mut self.blocks[i]
+            && let Some(pos) = items.iter().position(|f| f.label == label)
+        {
+            items.remove(pos);
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Mark a field sensitive (redacting its value, §4.5) or clear the flag.
+    /// Redaction is one-way: turning it off does not restore the plaintext.
+    pub(crate) fn set_field_sensitive(
+        &mut self,
+        block_id: &str,
+        label: &str,
+        sensitive: bool,
+    ) -> bool {
+        let Some(i) = self.block_index(block_id) else {
+            return false;
+        };
+        if let Block::Fields { items, .. } = &mut self.blocks[i]
+            && let Some(field) = items.iter_mut().find(|f| f.label == label)
+        {
+            if sensitive {
+                let masked = Value::String("••••••".into());
+                if field.sensitive == Some(true) && field.value == masked {
+                    return false;
+                }
+                field.sensitive = Some(true);
+                field.value = masked;
+                self.version += 1;
+                return true;
+            }
+            if field.sensitive.is_none() {
+                return false;
+            }
+            field.sensitive = None;
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Update a `media` block's source (MIME type and URL), keeping its `alt`.
+    pub(crate) fn set_media(&mut self, block_id: &str, mime_type: String, url: String) -> bool {
+        let Some(i) = self.block_index(block_id) else {
+            return false;
+        };
+        if let Block::Media {
+            mime_type: m,
+            url: u,
+            ..
+        } = &mut self.blocks[i]
+        {
+            if *m == mime_type && *u == url {
+                return false;
+            }
+            *m = mime_type;
+            *u = url;
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Set (or clear) a `media` block's `alt` description.
+    pub(crate) fn set_media_alt(&mut self, block_id: &str, alt: Option<String>) -> bool {
+        let Some(i) = self.block_index(block_id) else {
+            return false;
+        };
+        if let Block::Media { alt: a, .. } = &mut self.blocks[i] {
+            if *a == alt {
+                return false;
+            }
+            *a = alt;
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
     /// Replace an existing block in place, keeping its id.
     pub(crate) fn replace_block(&mut self, block_id: &str, mut block: Block) -> bool {
         let Some(i) = self.block_index(block_id) else {
@@ -168,6 +441,27 @@ impl WindowInner {
         true
     }
 
+    /// Remove every block. Block ids are still never reused (the sequence
+    /// counter is not reset). Returns whether anything changed.
+    pub(crate) fn clear_blocks(&mut self) -> bool {
+        if self.blocks.is_empty() {
+            return false;
+        }
+        self.blocks.clear();
+        self.version += 1;
+        true
+    }
+
+    /// Remove every action. Returns whether anything changed.
+    pub(crate) fn clear_actions(&mut self) -> bool {
+        if self.actions.is_empty() {
+            return false;
+        }
+        self.actions.clear();
+        self.version += 1;
+        true
+    }
+
     fn to_out(&self, id: &str) -> WindowOut {
         WindowOut {
             id: id.to_string(),
@@ -184,7 +478,6 @@ impl WindowInner {
 /// The whole application's window state.
 pub(crate) struct AppState {
     pub windows: IndexMap<String, WindowInner>,
-    pub focused: Option<String>,
     win_seq: u64,
 }
 
@@ -192,7 +485,6 @@ impl AppState {
     pub(crate) fn new() -> Self {
         AppState {
             windows: IndexMap::new(),
-            focused: None,
             win_seq: 0,
         }
     }
@@ -207,8 +499,7 @@ impl AppState {
     }
 
     /// Remove a window and every window transitively owned by it; returns
-    /// whether the target existed. If the focused window is removed, focus is
-    /// cleared.
+    /// whether the target existed.
     pub(crate) fn remove_window(&mut self, id: &str) -> bool {
         if !self.windows.contains_key(id) {
             return false;
@@ -228,9 +519,6 @@ impl AppState {
         }
         for rid in &to_remove {
             self.windows.shift_remove(rid);
-            if self.focused.as_deref() == Some(rid.as_str()) {
-                self.focused = None;
-            }
         }
         true
     }
@@ -282,27 +570,31 @@ impl AppState {
     }
 
     /// A stable signature of the tool surface: operable windows plus each
-    /// window's available action names. Used to decide `tools/list_changed`.
-    pub(crate) fn tools_signature(&self) -> Vec<(String, Vec<String>)> {
-        let operable = self.operable();
-        let mut sig: Vec<(String, Vec<String>)> = operable
+    /// window's available actions and their listed metadata (name, title,
+    /// description). Used to decide `tools/list_changed`, so editing an
+    /// action's title/description also flips it.
+    pub(crate) fn tools_signature(&self) -> Vec<WindowToolSig> {
+        let mut sig: Vec<WindowToolSig> = self
+            .operable()
             .into_iter()
-            .map(|id| {
-                let names = self
+            .map(|win_id| {
+                let mut actions: Vec<ActionSig> = self
                     .windows
-                    .get(&id)
+                    .get(&win_id)
                     .map(|w| {
-                        let mut ns: Vec<String> = w
-                            .actions
+                        w.actions
                             .iter()
                             .filter(|(_, a)| a.available)
-                            .map(|(name, _)| name.clone())
-                            .collect();
-                        ns.sort();
-                        ns
+                            .map(|(name, a)| ActionSig {
+                                name: name.clone(),
+                                title: a.title.clone(),
+                                description: a.description.clone().unwrap_or_default(),
+                            })
+                            .collect()
                     })
                     .unwrap_or_default();
-                (id, names)
+                actions.sort();
+                WindowToolSig { win_id, actions }
             })
             .collect();
         sig.sort();
@@ -313,7 +605,6 @@ impl AppState {
     pub(crate) fn snapshot(&self) -> WindowsSnapshot {
         WindowsSnapshot {
             operable_window_ids: self.operable(),
-            focused_window_id: self.focused.clone(),
             windows: self.windows.iter().map(|(id, w)| w.to_out(id)).collect(),
         }
     }

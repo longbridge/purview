@@ -1,5 +1,6 @@
-//! Public handles and builders: [`AppHandle`], [`Window`], [`WindowBuilder`],
-//! typed block handles, [`ActionBuilder`], and [`ActionHandle`].
+//! Public handles and builders: [`AppHandle`], [`Window`], typed block handles
+//! (plus the type-erased [`BlockRef`]), [`ActionBuilder`], and
+//! [`ActionHandle`].
 //!
 //! All handles are cheap, `Clone + Send + Sync`, and hold a `Weak` reference to
 //! the shared core, so they can be stored in GUI components and used from any
@@ -22,7 +23,7 @@ use crate::{
         ActionSpec, Annotations, IntoActionHandler, NoArgs, build_output_schema,
         empty_object_schema, inject_expected_version, schema_object,
     },
-    block::{Block, Severity, to_value},
+    block::{Block, Field, Severity, to_value},
     model::WindowsSnapshot,
     notify::Broadcaster,
     state::{AppState, WindowInner},
@@ -51,8 +52,10 @@ impl Inner {
         let _ = self.dirty_tx.send(());
     }
 
-    /// Lock the state, run `f`, and if it reports a change, signal the
-    /// notifier.
+    /// Lock the state and run `f`, which returns `(value, changed)`: `value` is
+    /// passed through as this call's result, and `changed == true` signals the
+    /// notifier (a state change clients must be told about). Returning `false`
+    /// for `changed` skips the notification (e.g. a no-op write).
     fn mutate<R>(&self, f: impl FnOnce(&mut AppState) -> (R, bool)) -> R {
         let (r, changed) = {
             let mut st = self.state.lock().expect("state mutex poisoned");
@@ -93,11 +96,11 @@ impl AppHandle {
         }
     }
 
-    /// Open a normal top-level window and decorate it.
+    /// Open a normal top-level window; returns its [`Window`] handle.
     ///
-    /// The decorate closure fills the window's initial content and actions.
-    /// Blocks return typed handles you keep to maintain the projection later;
-    /// `w.window()` gives the window handle for capturing into action handlers.
+    /// The window starts empty. Fill its initial content via [`Window::blocks`]
+    /// and its actions via [`Window::actions`]; keep the handles they return to
+    /// maintain the projection later.
     ///
     /// # Examples
     ///
@@ -105,33 +108,30 @@ impl AppHandle {
     /// use mcp_gui_bridge::{ActionError, GuiBridge, Severity, on_ui};
     ///
     /// let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-    /// let win = app.open("Order", |w| {
-    ///     w.summary("Editing order #12345");
-    ///     let form = w.fields([("Recipient", ""), ("Amount", "$100.00")]);
-    ///     w.notice(Severity::Error, "Recipient is required");
-    ///     w.action("submit", "Submit order")
-    ///         .destructive()
-    ///         .on(on_ui(move |_p| {
-    ///             form.set("Recipient", "Alice");
-    ///             Ok::<_, ActionError>("submitted")
-    ///         }));
-    /// });
+    /// let win = app.open("Order");
+    /// win.set_summary("Editing order #12345");
+    /// let form = win
+    ///     .blocks()
+    ///     .fields([("Recipient", ""), ("Amount", "$100.00")]);
+    /// win.blocks()
+    ///     .notice(Severity::Error, "Recipient is required");
+    /// win.actions()
+    ///     .add("submit", "Submit order")
+    ///     .destructive()
+    ///     .on(on_ui(move |_p| {
+    ///         form.set("Recipient", "Alice");
+    ///         Ok::<_, ActionError>("submitted")
+    ///     }));
     /// assert!(win.is_operable());
     /// ```
-    pub fn open<F>(&self, title: impl Into<String>, decorate: F) -> Window
-    where
-        F: FnOnce(&mut WindowBuilder),
-    {
-        self.open_inner(title.into(), false, None, decorate)
+    pub fn open(&self, title: impl Into<String>) -> Window {
+        self.open_inner(title.into(), false, None)
     }
 
-    /// Open an app-level modal window (`modal: true`, no owner) and decorate
-    /// it.
-    pub fn open_app_modal<F>(&self, title: impl Into<String>, decorate: F) -> Window
-    where
-        F: FnOnce(&mut WindowBuilder),
-    {
-        self.open_inner(title.into(), true, None, decorate)
+    /// Open an app-level modal window (`modal: true`, no owner); returns its
+    /// [`Window`] handle.
+    pub fn open_app_modal(&self, title: impl Into<String>) -> Window {
+        self.open_inner(title.into(), true, None)
     }
 
     /// Current `app://windows` snapshot (§4.2).
@@ -140,65 +140,42 @@ impl AppHandle {
             Some(inner) => inner.state.lock().expect("state mutex poisoned").snapshot(),
             None => WindowsSnapshot {
                 operable_window_ids: Vec::new(),
-                focused_window_id: None,
                 windows: Vec::new(),
             },
         }
     }
 
-    fn open_inner<F>(
-        &self,
-        title: String,
-        modal: bool,
-        owner: Option<String>,
-        decorate: F,
-    ) -> Window
-    where
-        F: FnOnce(&mut WindowBuilder),
-    {
+    fn open_inner(&self, title: String, modal: bool, owner: Option<String>) -> Window {
         let Some(inner) = self.inner.upgrade() else {
             return Window::dangling();
         };
-        open_with_inner(&inner, title, modal, owner, decorate)
+        open_with_inner(&inner, title, modal, owner)
     }
 }
 
 /// Shared open path used by both [`AppHandle`] and [`Window::open_modal`].
-pub(crate) fn open_with_inner<F>(
+pub(crate) fn open_with_inner(
     inner: &Arc<Inner>,
     title: String,
     modal: bool,
     owner: Option<String>,
-    decorate: F,
-) -> Window
-where
-    F: FnOnce(&mut WindowBuilder),
-{
-    // Allocate the id up front (short lock) so `w.window()` is usable inside the
-    // decorate closure, which runs WITHOUT holding the state lock.
+) -> Window {
+    // Allocate the id and insert the (empty) window in one short lock, so the
+    // window becomes visible atomically; content is added afterwards through
+    // the returned handle.
     let win_id = {
         let mut st = inner.state.lock().expect("state mutex poisoned");
-        st.alloc_win_id()
+        let id = st.alloc_win_id();
+        st.insert_window(id.clone(), WindowInner::new(title, modal, owner));
+        id
     };
-    let win = Window {
+    // Record for automatic openedWindowIds if we are inside a handler.
+    let _ = OPENED.try_with(|c| c.borrow_mut().push(win_id.clone()));
+    inner.signal_dirty();
+    Window {
         id: Arc::from(win_id.as_str()),
         inner: Arc::downgrade(inner),
-    };
-    let mut builder = WindowBuilder {
-        win: win.clone(),
-        ui: inner.ui.clone(),
-        inner: WindowInner::new(title, modal, owner),
-    };
-    decorate(&mut builder);
-    let window_inner = builder.inner;
-    {
-        let mut st = inner.state.lock().expect("state mutex poisoned");
-        st.insert_window(win_id.clone(), window_inner);
     }
-    // Record for automatic openedWindowIds if we are inside a handler.
-    let _ = OPENED.try_with(|c| c.borrow_mut().push(win_id));
-    inner.signal_dirty();
-    win
 }
 
 /// A window handle. Holds only the window id (an `Arc<str>`, so cloning is a
@@ -237,35 +214,11 @@ impl Window {
         }
     }
 
-    /// Whether this window is currently the focused window.
-    pub fn is_focused(&self) -> bool {
+    /// Open a window-level modal owned by this window; returns its [`Window`]
+    /// handle.
+    pub fn open_modal(&self, title: impl Into<String>) -> Window {
         match self.inner.upgrade() {
-            Some(inner) => {
-                inner
-                    .state
-                    .lock()
-                    .expect("state mutex poisoned")
-                    .focused
-                    .as_deref()
-                    == Some(self.id.as_ref())
-            }
-            None => false,
-        }
-    }
-
-    /// Open a window-level modal owned by this window and decorate it.
-    pub fn open_modal<F>(&self, title: impl Into<String>, decorate: F) -> Window
-    where
-        F: FnOnce(&mut WindowBuilder),
-    {
-        match self.inner.upgrade() {
-            Some(inner) => open_with_inner(
-                &inner,
-                title.into(),
-                true,
-                Some(self.id.to_string()),
-                decorate,
-            ),
+            Some(inner) => open_with_inner(&inner, title.into(), true, Some(self.id.to_string())),
             None => Window::dangling(),
         }
     }
@@ -279,24 +232,6 @@ impl Window {
             inner.mutate(|st| {
                 let changed = st.remove_window(&self.id);
                 ((), changed)
-            });
-        }
-    }
-
-    /// Set this window as focused and notify. Idempotent. Call it from your own
-    /// `focus` action handler and from your GUI's focus-change event to keep
-    /// the projection in sync.
-    pub fn focus(&self) {
-        if let Some(inner) = self.inner.upgrade() {
-            inner.mutate(|st| {
-                if st.focused.as_deref() == Some(self.id.as_ref())
-                    || !st.windows.contains_key(&*self.id)
-                {
-                    ((), false)
-                } else {
-                    st.focused = Some(self.id.to_string());
-                    ((), true)
-                }
             });
         }
     }
@@ -315,6 +250,33 @@ impl Window {
         }
     }
 
+    /// Push a block into this window's live state and return its [`BlockRef`].
+    fn add_block(&self, block: Block) -> BlockRef {
+        let block_id = match self.inner.upgrade() {
+            Some(inner) => inner.mutate(|st| match st.windows.get_mut(&*self.id) {
+                Some(w) => (w.push_block(block), true),
+                None => (String::new(), false),
+            }),
+            None => String::new(),
+        };
+        BlockRef {
+            window: self.clone(),
+            block: Arc::from(block_id.as_str()),
+        }
+    }
+
+    /// Access this window's blocks: add new ones (each returns a typed handle
+    /// you keep to update it later) or clear them all. See [`Blocks`].
+    pub fn blocks(&self) -> Blocks<'_> {
+        Blocks { win: self }
+    }
+
+    /// Access this window's actions: register new ones or clear them all. See
+    /// [`Actions`].
+    pub fn actions(&self) -> Actions<'_> {
+        Actions { win: self }
+    }
+
     fn dangling() -> Window {
         Window {
             id: Arc::from(""),
@@ -323,41 +285,31 @@ impl Window {
     }
 }
 
-/// Builder passed to the `open`/`open_modal`/`open_app_modal` decorate closure.
-pub struct WindowBuilder {
-    win: Window,
-    ui: Ui,
-    inner: WindowInner,
+/// A window's blocks, obtained from [`Window::blocks`]. A transient borrowing
+/// view: each method appends a block and returns its typed handle (keep it to
+/// update the block later); [`clear`](Self::clear) removes them all.
+#[derive(Clone, Copy)]
+pub struct Blocks<'a> {
+    win: &'a Window,
 }
 
-impl WindowBuilder {
-    /// The window handle (ready during decoration; capture it for handlers).
-    pub fn window(&self) -> Window {
-        self.win.clone()
-    }
-
-    /// Set the initial summary.
-    pub fn summary(&mut self, summary: impl Into<String>) -> &mut Self {
-        self.inner.summary = Some(summary.into());
-        self
-    }
-
-    /// Add a `fields` block (initial values); returns its handle.
-    pub fn fields<I, F>(&mut self, items: I) -> FieldsHandle
+impl Blocks<'_> {
+    /// Add a `fields` block; returns its handle.
+    pub fn fields<I, F>(&self, items: I) -> FieldsHandle
     where
         I: IntoIterator<Item = F>,
-        F: Into<crate::block::Field>,
+        F: Into<Field>,
     {
-        FieldsHandle(self.add(Block::fields(items)))
+        FieldsHandle(self.win.add_block(Block::fields(items)))
     }
 
     /// Add a `notice` block; returns its handle.
-    pub fn notice(&mut self, severity: Severity, text: impl Into<String>) -> NoticeHandle {
-        NoticeHandle(self.add(Block::notice(severity, text)))
+    pub fn notice(&self, severity: Severity, text: impl Into<String>) -> NoticeHandle {
+        NoticeHandle(self.win.add_block(Block::notice(severity, text)))
     }
 
     /// Add a `table` block; returns its handle.
-    pub fn table<C, R, Row, Cell>(&mut self, columns: C, rows: R) -> TableHandle
+    pub fn table<C, R, Row, Cell>(&self, columns: C, rows: R) -> TableHandle
     where
         C: IntoIterator<Item = Cell>,
         Cell: Into<String>,
@@ -365,36 +317,111 @@ impl WindowBuilder {
         Row: IntoIterator,
         <Row as IntoIterator>::Item: Serialize,
     {
-        TableHandle(self.add(Block::table(columns, rows)))
+        TableHandle(self.win.add_block(Block::table(columns, rows)))
     }
 
-    /// Add a `list` block; returns its handle.
-    pub fn list<I, T>(&mut self, items: I) -> ListHandle
+    /// Add a truncated `table` block (§9): `rows` is the shown window starting
+    /// at `offset`, out of `total` rows overall. Returns its handle.
+    pub fn table_truncated<C, R, Row, Cell>(
+        &self,
+        columns: C,
+        rows: R,
+        offset: u64,
+        total: u64,
+    ) -> TableHandle
+    where
+        C: IntoIterator<Item = Cell>,
+        Cell: Into<String>,
+        R: IntoIterator<Item = Row>,
+        Row: IntoIterator,
+        <Row as IntoIterator>::Item: Serialize,
+    {
+        TableHandle(
+            self.win
+                .add_block(Block::table_truncated(columns, rows, offset, total)),
+        )
+    }
+
+    /// Add an unordered `list` block; returns its handle.
+    pub fn list<I, T>(&self, items: I) -> ListHandle
     where
         I: IntoIterator<Item = T>,
         T: Serialize,
     {
-        ListHandle(self.add(Block::list(items)))
+        ListHandle(self.win.add_block(Block::list(items)))
+    }
+
+    /// Add an ordered `list` block (`ordered: true`); returns its handle.
+    pub fn ordered_list<I, T>(&self, items: I) -> ListHandle
+    where
+        I: IntoIterator<Item = T>,
+        T: Serialize,
+    {
+        ListHandle(self.win.add_block(Block::ordered_list(items)))
+    }
+
+    /// Add a truncated `list` block (§9): `items` is the shown window starting
+    /// at `offset`, out of `total` items overall; `ordered` selects an ordered
+    /// or unordered list. Returns its handle.
+    pub fn list_truncated<I, T>(
+        &self,
+        items: I,
+        ordered: bool,
+        offset: u64,
+        total: u64,
+    ) -> ListHandle
+    where
+        I: IntoIterator<Item = T>,
+        T: Serialize,
+    {
+        ListHandle(
+            self.win
+                .add_block(Block::list_truncated(items, ordered, offset, total)),
+        )
     }
 
     /// Add a `text` block; returns its handle.
-    pub fn text(&mut self, text: impl Into<String>) -> TextHandle {
-        TextHandle(self.add(Block::text(text)))
+    pub fn text(&self, text: impl Into<String>) -> TextHandle {
+        TextHandle(self.win.add_block(Block::text(text)))
     }
 
     /// Add a `custom` block; returns its (generic) handle.
-    pub fn custom(&mut self, payload: impl Serialize) -> BlockHandle {
-        BlockHandle(self.add(Block::custom(payload)))
+    pub fn custom(&self, payload: impl Serialize) -> BlockHandle {
+        BlockHandle(self.win.add_block(Block::custom(payload)))
     }
 
-    /// Start defining a window-level action.
-    pub fn action(
-        &mut self,
-        name: impl Into<String>,
-        title: impl Into<String>,
-    ) -> ActionBuilder<'_> {
+    /// Add a `media` block (image / screenshot / chart); returns its handle.
+    /// `url` may be `https://`, `file://`, or an inline `data:…;base64,…` URL.
+    /// Set a text description via [`MediaHandle::set_alt`].
+    pub fn media(&self, mime_type: impl Into<String>, url: impl Into<String>) -> MediaHandle {
+        MediaHandle(self.win.add_block(Block::media(mime_type, url)))
+    }
+
+    /// Remove every block (block ids are never reused). Idempotent. Combine
+    /// with the add methods to rebuild the window's content wholesale.
+    pub fn clear(&self) {
+        if let Some(inner) = self.win.inner.upgrade() {
+            inner.mutate(|st| match st.windows.get_mut(&*self.win.id) {
+                Some(w) => ((), w.clear_blocks()),
+                None => ((), false),
+            });
+        }
+    }
+}
+
+/// A window's actions, obtained from [`Window::actions`]. A transient borrowing
+/// view: [`add`](Self::add) registers one (finish with [`ActionBuilder::on`]);
+/// [`clear`](Self::clear) removes them all.
+#[derive(Clone, Copy)]
+pub struct Actions<'a> {
+    win: &'a Window,
+}
+
+impl Actions<'_> {
+    /// Start defining a window-level action. Finish with [`ActionBuilder::on`].
+    pub fn add(&self, name: impl Into<String>, title: impl Into<String>) -> ActionBuilder {
         ActionBuilder {
-            builder: self,
+            win: self.win.clone(),
             name: name.into(),
             title: title.into(),
             description: None,
@@ -406,25 +433,23 @@ impl WindowBuilder {
         }
     }
 
-    fn add(&mut self, block: Block) -> BlockRef {
-        let id = self.inner.push_block(block);
-        BlockRef {
-            window: self.win.clone(),
-            block: Arc::from(id.as_str()),
+    /// Remove every action (triggers `tools/list_changed`). Idempotent.
+    pub fn clear(&self) {
+        if let Some(inner) = self.win.inner.upgrade() {
+            inner.mutate(|st| match st.windows.get_mut(&*self.win.id) {
+                Some(w) => ((), w.clear_actions()),
+                None => ((), false),
+            });
         }
-    }
-
-    pub(crate) fn push_action(&mut self, name: String, spec: ActionSpec) {
-        self.inner.actions.insert(name, spec);
     }
 }
 
-/// A fluent builder for one window-level action.
+/// A fluent builder for one window-level action, created by [`Actions::add`].
 ///
 /// `P` is the tool parameter type, fixed by [`ActionBuilder::params`]; it
 /// defaults to [`NoArgs`] for actions with no parameters.
-pub struct ActionBuilder<'a, P = NoArgs> {
-    builder: &'a mut WindowBuilder,
+pub struct ActionBuilder<P = NoArgs> {
+    win: Window,
     name: String,
     title: String,
     description: Option<String>,
@@ -435,7 +460,7 @@ pub struct ActionBuilder<'a, P = NoArgs> {
     _p: PhantomData<fn() -> P>,
 }
 
-impl<'a, P> ActionBuilder<'a, P> {
+impl<P> ActionBuilder<P> {
     /// Human-readable description.
     pub fn description(mut self, d: impl Into<String>) -> Self {
         self.description = Some(d.into());
@@ -443,12 +468,12 @@ impl<'a, P> ActionBuilder<'a, P> {
     }
 
     /// Declare the tool parameter type; generates the `inputSchema`.
-    pub fn params<T>(self) -> ActionBuilder<'a, T>
+    pub fn params<T>(self) -> ActionBuilder<T>
     where
         T: JsonSchema + DeserializeOwned,
     {
         ActionBuilder {
-            builder: self.builder,
+            win: self.win,
             name: self.name,
             title: self.title,
             description: self.description,
@@ -510,20 +535,30 @@ impl<'a, P> ActionBuilder<'a, P> {
         let mut input_schema = self.input_schema.unwrap_or_else(empty_object_schema);
         inject_expected_version(&mut input_schema);
         let output_schema = build_output_schema(self.result_schema);
-        let spec = ActionSpec {
-            title: self.title,
-            description: self.description,
-            annotations: self.annotations,
-            input_schema: Arc::new(input_schema),
-            output_schema: Arc::new(output_schema),
-            available: self.available,
-            handler: handler.into_handler(self.builder.ui.clone()).0,
-        };
-        let win = self.builder.win.clone();
-        self.builder.push_action(self.name.clone(), spec);
+        let win = self.win;
+        let name = self.name;
+        if let Some(inner) = win.inner.upgrade() {
+            let spec = ActionSpec {
+                title: self.title,
+                description: self.description,
+                annotations: self.annotations,
+                input_schema: Arc::new(input_schema),
+                output_schema: Arc::new(output_schema),
+                available: self.available,
+                handler: handler.into_handler(inner.ui.clone()).0,
+            };
+            let insert_name = name.clone();
+            inner.mutate(|st| match st.windows.get_mut(&*win.id) {
+                Some(w) => {
+                    w.actions.insert(insert_name, spec);
+                    ((), true)
+                }
+                None => ((), false),
+            });
+        }
         ActionHandle {
             win: win.id,
-            name: self.name,
+            name,
             inner: win.inner,
         }
     }
@@ -558,6 +593,47 @@ impl ActionHandle {
         }
     }
 
+    /// Update this action's human-readable `title` (triggers
+    /// `tools/list_changed`).
+    pub fn set_title(&self, title: impl Into<String>) {
+        let title = title.into();
+        if let Some(inner) = self.inner.upgrade() {
+            inner.mutate(|st| {
+                let changed = st
+                    .windows
+                    .get_mut(&*self.win)
+                    .and_then(|w| w.actions.get_mut(&self.name))
+                    .map(|a| {
+                        let changed = a.title != title;
+                        a.title = title;
+                        changed
+                    })
+                    .unwrap_or(false);
+                ((), changed)
+            });
+        }
+    }
+
+    /// Update this action's `description` (triggers `tools/list_changed`).
+    pub fn set_description(&self, description: impl Into<String>) {
+        let description = Some(description.into());
+        if let Some(inner) = self.inner.upgrade() {
+            inner.mutate(|st| {
+                let changed = st
+                    .windows
+                    .get_mut(&*self.win)
+                    .and_then(|w| w.actions.get_mut(&self.name))
+                    .map(|a| {
+                        let changed = a.description != description;
+                        a.description = description;
+                        changed
+                    })
+                    .unwrap_or(false);
+                ((), changed)
+            });
+        }
+    }
+
     /// Remove the action entirely.
     pub fn remove(&self) {
         if let Some(inner) = self.inner.upgrade() {
@@ -573,11 +649,13 @@ impl ActionHandle {
     }
 }
 
-/// Internal block reference shared by all typed block handles. Reuses the
-/// window handle (id + core) and adds only the block id; every field is an
-/// `Arc`/`Weak`, so cloning is refcount bumps with no allocation.
+/// A type-erased handle to one block, shared by every typed block handle. Holds
+/// the window handle (id + core) plus the block id; every field is an
+/// `Arc`/`Weak`, so cloning is refcount bumps with no allocation. Obtain one
+/// from any typed handle via `into_block_ref` to store blocks of different
+/// kinds uniformly and `replace`/`remove` them.
 #[derive(Clone)]
-pub(crate) struct BlockRef {
+pub struct BlockRef {
     window: Window,
     block: Arc<str>,
 }
@@ -597,7 +675,14 @@ impl BlockRef {
         }
     }
 
-    fn remove(&self) {
+    /// Replace the underlying block with a new one, keeping its id. The
+    /// replacement may be a different block type.
+    pub fn replace(&self, block: Block) {
+        self.mutate(move |w, id| w.replace_block(id, block));
+    }
+
+    /// Remove the underlying block. Idempotent.
+    pub fn remove(&self) {
         self.mutate(|w, id| w.remove_block(id));
     }
 }
@@ -610,22 +695,44 @@ impl FieldsHandle {
     /// Set a field's value by label. The value accepts any `Serialize`. Call
     /// this from your UI's change events to keep the projection in sync.
     ///
+    /// **Upsert:** if no field has this label, a new one is *appended* (so a
+    /// mistyped label silently adds a field rather than erroring — this is what
+    /// lets a projection grow fields dynamically). Sensitive fields (§4.5) are
+    /// left unchanged; reset them via [`set_sensitive`](Self::set_sensitive).
+    ///
     /// # Examples
     ///
     /// ```
     /// use mcp_gui_bridge::GuiBridge;
     ///
     /// let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-    /// let mut form = None;
-    /// app.open("A", |w| form = Some(w.fields([("Name", "")])));
-    /// let form = form.unwrap();
+    /// let win = app.open("A");
+    /// let form = win.blocks().fields([("Name", "")]);
     /// // Later, when the real UI changes:
     /// form.set("Name", "Alice");
-    /// form.set("Age", 30); // any Serialize value
+    /// form.set("Age", 30); // "Age" is new → appended (any Serialize value)
     /// ```
     pub fn set(&self, label: &str, value: impl Serialize) {
         let value = to_value(value);
         self.0.mutate(move |w, id| w.set_field(id, label, value));
+    }
+
+    /// Remove a single field by label.
+    pub fn remove_field(&self, label: &str) {
+        self.0.mutate(move |w, id| w.remove_field(id, label));
+    }
+
+    /// Mark a field sensitive (redacting its value, §4.5) or clear the flag.
+    /// Redaction is one-way: clearing it does not restore the plaintext, so set
+    /// a fresh value with [`set`](Self::set) afterwards.
+    pub fn set_sensitive(&self, label: &str, sensitive: bool) {
+        self.0
+            .mutate(move |w, id| w.set_field_sensitive(id, label, sensitive));
+    }
+
+    /// Convert into the type-erased [`BlockRef`].
+    pub fn into_block_ref(self) -> BlockRef {
+        self.0
     }
 
     /// Remove this block.
@@ -643,6 +750,11 @@ impl NoticeHandle {
     pub fn set(&self, severity: Severity, text: impl Into<String>) {
         let text = text.into();
         self.0.mutate(move |w, id| w.set_notice(id, severity, text));
+    }
+
+    /// Convert into the type-erased [`BlockRef`].
+    pub fn into_block_ref(self) -> BlockRef {
+        self.0
     }
 
     /// Remove this block.
@@ -666,6 +778,50 @@ impl TableHandle {
         self.0.mutate(move |w, id| w.push_row(id, cells));
     }
 
+    /// Replace a whole row by index (out-of-range is a no-op).
+    pub fn set_row<R, Cell>(&self, index: usize, cells: R)
+    where
+        R: IntoIterator<Item = Cell>,
+        Cell: Serialize,
+    {
+        let cells: Vec<Value> = cells.into_iter().map(to_value).collect();
+        self.0
+            .mutate(move |w, id| w.set_table_row(id, index, cells));
+    }
+
+    /// Set a single cell by row/column index (out-of-range is a no-op).
+    pub fn set_cell(&self, row: usize, col: usize, value: impl Serialize) {
+        let value = to_value(value);
+        self.0
+            .mutate(move |w, id| w.set_table_cell(id, row, col, value));
+    }
+
+    /// Remove a row by index (out-of-range is a no-op).
+    pub fn remove_row(&self, index: usize) {
+        self.0.mutate(move |w, id| w.remove_table_row(id, index));
+    }
+
+    /// Remove every row (keeps the columns).
+    pub fn clear_rows(&self) {
+        self.0.mutate(|w, id| w.clear_table_rows(id));
+    }
+
+    /// Set the truncation window (§9): the rows shown start at `offset`, out of
+    /// `total` rows overall.
+    ///
+    /// Note: a later [`push_row`](Self::push_row) does *not* adjust `total` —
+    /// on a truncated table, keep `total` correct by calling this again
+    /// after the underlying row count changes.
+    pub fn set_truncation(&self, offset: u64, total: u64) {
+        self.0
+            .mutate(move |w, id| w.set_table_truncation(id, offset, total));
+    }
+
+    /// Convert into the type-erased [`BlockRef`].
+    pub fn into_block_ref(self) -> BlockRef {
+        self.0
+    }
+
     /// Remove this block.
     pub fn remove(&self) {
         self.0.remove();
@@ -681,6 +837,38 @@ impl ListHandle {
     pub fn push(&self, item: impl Serialize) {
         let item = to_value(item);
         self.0.mutate(move |w, id| w.push_item(id, item));
+    }
+
+    /// Replace a single item by index (out-of-range is a no-op).
+    pub fn set_item(&self, index: usize, item: impl Serialize) {
+        let item = to_value(item);
+        self.0.mutate(move |w, id| w.set_list_item(id, index, item));
+    }
+
+    /// Remove an item by index (out-of-range is a no-op).
+    pub fn remove_item(&self, index: usize) {
+        self.0.mutate(move |w, id| w.remove_list_item(id, index));
+    }
+
+    /// Remove every item.
+    pub fn clear_items(&self) {
+        self.0.mutate(|w, id| w.clear_list_items(id));
+    }
+
+    /// Set the truncation window (§9): the items shown start at `offset`, out
+    /// of `total` items overall.
+    ///
+    /// Note: a later [`push`](Self::push) does *not* adjust `total` — on a
+    /// truncated list, keep `total` correct by calling this again after the
+    /// underlying item count changes.
+    pub fn set_truncation(&self, offset: u64, total: u64) {
+        self.0
+            .mutate(move |w, id| w.set_list_truncation(id, offset, total));
+    }
+
+    /// Convert into the type-erased [`BlockRef`].
+    pub fn into_block_ref(self) -> BlockRef {
+        self.0
     }
 
     /// Remove this block.
@@ -700,6 +888,11 @@ impl TextHandle {
         self.0.mutate(move |w, id| w.replace_block(id, new));
     }
 
+    /// Convert into the type-erased [`BlockRef`].
+    pub fn into_block_ref(self) -> BlockRef {
+        self.0
+    }
+
     /// Remove this block.
     pub fn remove(&self) {
         self.0.remove();
@@ -713,7 +906,45 @@ pub struct BlockHandle(BlockRef);
 impl BlockHandle {
     /// Replace the entire block, keeping its id.
     pub fn replace(&self, block: Block) {
-        self.0.mutate(move |w, id| w.replace_block(id, block));
+        self.0.replace(block);
+    }
+
+    /// Convert into the type-erased [`BlockRef`].
+    pub fn into_block_ref(self) -> BlockRef {
+        self.0
+    }
+
+    /// Remove this block.
+    pub fn remove(&self) {
+        self.0.remove();
+    }
+}
+
+/// Handle to a `media` block.
+#[derive(Clone)]
+pub struct MediaHandle(BlockRef);
+
+impl MediaHandle {
+    /// Replace the source (MIME type and URL), keeping the `alt` description.
+    pub fn set(&self, mime_type: impl Into<String>, url: impl Into<String>) {
+        let (mime_type, url) = (mime_type.into(), url.into());
+        self.0.mutate(move |w, id| w.set_media(id, mime_type, url));
+    }
+
+    /// Set the `alt` text description (the semantic fallback for the agent).
+    pub fn set_alt(&self, alt: impl Into<String>) {
+        let alt = alt.into();
+        self.0.mutate(move |w, id| w.set_media_alt(id, Some(alt)));
+    }
+
+    /// Clear the `alt` description.
+    pub fn clear_alt(&self) {
+        self.0.mutate(|w, id| w.set_media_alt(id, None));
+    }
+
+    /// Convert into the type-erased [`BlockRef`].
+    pub fn into_block_ref(self) -> BlockRef {
+        self.0
     }
 
     /// Remove this block.

@@ -76,7 +76,7 @@ impl GuiBridge {
     /// let (bridge, app) = GuiBridge::builder(|task| task())
     ///     .instructions_append("This is an order management app.")
     ///     .build();
-    /// app.open("Main", |_w| { /* declare windows/actions */ });
+    /// let _main = app.open("Main"); // then declare its blocks/actions
     /// bridge.serve_stdio().await
     /// # }
     /// ```

@@ -291,7 +291,10 @@ mod tests {
 
     use super::GuiBridgeServer;
     use crate::{
-        GuiBridge, Outcome, Severity, action::NoArgs, error::ActionError, handle::AppHandle,
+        GuiBridge, Outcome, Severity,
+        action::NoArgs,
+        error::ActionError,
+        handle::{AppHandle, Window},
         ui::on_ui,
     };
 
@@ -301,8 +304,9 @@ mod tests {
         }
     }
 
-    fn ok_action(w: &mut crate::WindowBuilder, name: &str) {
-        w.action(name, name)
+    fn ok_action(w: &Window, name: &str) {
+        w.actions()
+            .add(name, name)
             .on(on_ui(|_p: NoArgs| Ok::<_, ActionError>("ok")));
     }
 
@@ -317,8 +321,9 @@ mod tests {
     #[tokio::test]
     async fn blocked_by_modal_is_reported() {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let b = app.open("B", |w| ok_action(w, "edit"));
-        let _d1 = b.open_modal("D1", |_w| {});
+        let b = app.open("B");
+        ok_action(&b, "edit");
+        let _d1 = b.open_modal("D1");
         // B is blocked; calling its tool must fail at runtime (§7.2).
         let r = server_for(&app)
             .run_tool(&format!("{}__edit", b.id()), Map::new())
@@ -329,14 +334,13 @@ mod tests {
     #[tokio::test]
     async fn validation_failure_lists_fields() {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let a = app.open("A", |w| {
-            w.action("submit", "Submit").on(on_ui(|_p: NoArgs| {
-                Err::<Outcome, _>(ActionError::validation([
-                    ("recipient", "required"),
-                    ("amount", "must be > 0"),
-                ]))
-            }));
-        });
+        let a = app.open("A");
+        a.actions().add("submit", "Submit").on(on_ui(|_p: NoArgs| {
+            Err::<Outcome, _>(ActionError::validation([
+                ("recipient", "required"),
+                ("amount", "must be > 0"),
+            ]))
+        }));
         let r = server_for(&app)
             .run_tool(&format!("{}__submit", a.id()), Map::new())
             .await;
@@ -350,13 +354,14 @@ mod tests {
     #[tokio::test]
     async fn success_carries_structured_result() {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let a = app.open("A", |w| {
-            w.action("balance", "Balance").on(on_ui(|_p: NoArgs| {
+        let a = app.open("A");
+        a.actions()
+            .add("balance", "Balance")
+            .on(on_ui(|_p: NoArgs| {
                 Ok::<_, ActionError>(
                     Outcome::message("ok").with(json!({ "balance": 100, "currency": "CNY" })),
                 )
             }));
-        });
         let r = server_for(&app)
             .run_tool(&format!("{}__balance", a.id()), Map::new())
             .await;
@@ -369,7 +374,7 @@ mod tests {
     #[tokio::test]
     async fn no_reserved_tools_without_explicit_actions() {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let plain = app.open("Plain", |_w| {});
+        let plain = app.open("Plain");
         let names = server_for(&app).tool_names();
         // The library no longer auto-provides close/focus; a plain window has
         // no tools at all.
@@ -385,15 +390,15 @@ mod tests {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let closed = Arc::new(AtomicBool::new(false));
         let flag = closed.clone();
-        let w = app.open("Dialog", move |w| {
-            let win = w.window();
-            let flag = flag.clone();
-            w.action("close", "Close").on(on_ui(move |_p: NoArgs| {
+        let w = app.open("Dialog");
+        let win = w.clone();
+        w.actions()
+            .add("close", "Close")
+            .on(on_ui(move |_p: NoArgs| {
                 flag.store(true, Ordering::SeqCst); // real close effect
                 win.close(); // projection bookkeeping
                 Ok::<_, ActionError>("closed")
             }));
-        });
         assert!(
             server_for(&app)
                 .tool_names()
@@ -410,14 +415,11 @@ mod tests {
     #[tokio::test]
     async fn table_and_list_handles_mutate_content() {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let mut table = None;
-        let mut list = None;
-        let _w = app.open("Data", |w| {
-            table = Some(w.table(["Item", "Qty"], [["A", "2"]]));
-            list = Some(w.list(["first"]));
-        });
-        table.unwrap().push_row(["B", "3"]);
-        list.unwrap().push("second");
+        let w = app.open("Data");
+        let table = w.blocks().table(["Item", "Qty"], [["A", "2"]]);
+        let list = w.blocks().list(["first"]);
+        table.push_row(["B", "3"]);
+        list.push("second");
         let json = serde_json::to_string(&app.snapshot()).unwrap();
         assert!(json.contains("\"B\""));
         assert!(json.contains("second"));
@@ -426,9 +428,9 @@ mod tests {
     #[tokio::test]
     async fn app_modal_nesting_collapses_to_leaf() {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let _a = app.open("A", |_w| {});
-        let m = app.open_app_modal("App modal", |_w| {});
-        let n = m.open_modal("Nested", |_w| {});
+        let _a = app.open("A");
+        let m = app.open_app_modal("App modal");
+        let n = m.open_modal("Nested");
         // App modal present and nested: only the nested leaf is operable.
         let op = app.snapshot().operable_window_ids;
         assert_eq!(op, vec![n.id().to_string()]);
@@ -437,9 +439,11 @@ mod tests {
     #[tokio::test]
     async fn tools_list_only_operable_and_named() {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let a = app.open("A", |w| ok_action(w, "submit"));
-        let b = app.open("B", |_w| {});
-        let d1 = b.open_modal("D1", |w| ok_action(w, "confirm"));
+        let a = app.open("A");
+        ok_action(&a, "submit");
+        let b = app.open("B");
+        let d1 = b.open_modal("D1");
+        ok_action(&d1, "confirm");
 
         let names = server_for(&app).tool_names();
         assert!(names.contains(&format!("{}__submit", a.id())));
@@ -455,7 +459,8 @@ mod tests {
     #[tokio::test]
     async fn stale_version_is_rejected() {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let a = app.open("A", |w| ok_action(w, "edit"));
+        let a = app.open("A");
+        ok_action(&a, "edit");
         let version = app.snapshot().windows[0].version;
 
         let mut args = Map::new();
@@ -473,7 +478,8 @@ mod tests {
     #[tokio::test]
     async fn unknown_window_and_action() {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let a = app.open("A", |w| ok_action(w, "edit"));
+        let a = app.open("A");
+        ok_action(&a, "edit");
 
         let r1 = server_for(&app)
             .run_tool("wDoesNotExist__edit", Map::new())
@@ -492,13 +498,14 @@ mod tests {
     #[tokio::test]
     async fn opened_window_ids_are_tracked() {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let a = app.open("A", |w| {
-            let win = w.window();
-            w.action("submit", "Submit").on(on_ui(move |_p: NoArgs| {
-                let _d1 = win.open_modal("Confirm", |_w| {});
+        let a = app.open("A");
+        let win = a.clone();
+        a.actions()
+            .add("submit", "Submit")
+            .on(on_ui(move |_p: NoArgs| {
+                let _d1 = win.open_modal("Confirm");
                 Ok::<_, ActionError>("opened")
             }));
-        });
 
         let result = server_for(&app)
             .run_tool(&format!("{}__submit", a.id()), Map::new())
@@ -514,20 +521,22 @@ mod tests {
     #[tokio::test]
     async fn appendix_a_modal_collapse_and_restore() {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let a = app.open("Order edit", |w| {
-            let win = w.window();
-            w.action("submit", "Submit").on(on_ui(move |_p: NoArgs| {
-                let d1 = win.open_modal("Confirm", |d| {
-                    let dwin = d.window();
-                    d.action("confirm", "Confirm").on(on_ui(move |_p: NoArgs| {
+        let a = app.open("Order edit");
+        let win = a.clone();
+        a.actions()
+            .add("submit", "Submit")
+            .on(on_ui(move |_p: NoArgs| {
+                let d1 = win.open_modal("Confirm");
+                let dwin = d1.clone();
+                d1.actions()
+                    .add("confirm", "Confirm")
+                    .on(on_ui(move |_p: NoArgs| {
                         dwin.close();
                         Ok::<_, ActionError>("confirmed")
                     }));
-                });
                 Ok::<_, ActionError>(format!("submitted, opened {}", d1.id()))
             }));
-        });
-        let c = app.open("Report", |_w| {});
+        let c = app.open("Report");
 
         // Initially A and C are operable.
         let op0 = app.snapshot().operable_window_ids;
@@ -559,8 +568,8 @@ mod tests {
     #[tokio::test]
     async fn app_modal_collapses_operability() {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let _a = app.open("A", |_w| {});
-        let m = app.open_app_modal("Upgrade required", |_w| {});
+        let _a = app.open("A");
+        let m = app.open_app_modal("Upgrade required");
         let op = app.snapshot().operable_window_ids;
         assert_eq!(op, vec![m.id().to_string()]);
     }
@@ -568,9 +577,8 @@ mod tests {
     #[tokio::test]
     async fn sensitive_value_is_redacted_in_snapshot() {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let _w = app.open("Login", |w| {
-            w.fields([crate::Field::sensitive("password")]);
-        });
+        let w = app.open("Login");
+        w.blocks().fields([crate::Field::sensitive("password")]);
         let json = serde_json::to_string(&app.snapshot()).unwrap();
         assert!(json.contains("••••••"));
         assert!(json.contains("\"sensitive\":true"));
@@ -580,12 +588,10 @@ mod tests {
     #[tokio::test]
     async fn field_update_bumps_version() {
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let mut form = None;
-        let _w = app.open("A", |w| {
-            form = Some(w.fields([("Recipient", "")]));
-        });
+        let w = app.open("A");
+        let form = w.blocks().fields([("Recipient", "")]);
         let v0 = app.snapshot().windows[0].version;
-        form.unwrap().set("Recipient", "Alice");
+        form.set("Recipient", "Alice");
         let v1 = app.snapshot().windows[0].version;
         assert!(v1 > v0);
         let json = serde_json::to_string(&app.snapshot()).unwrap();
@@ -596,9 +602,8 @@ mod tests {
     async fn notice_helper_used() {
         // Exercise the Severity/notice path so it is covered.
         let (_bridge, app) = GuiBridge::builder(|task| task()).build();
-        let _w = app.open("A", |w| {
-            w.notice(Severity::Error, "recipient required");
-        });
+        let w = app.open("A");
+        w.blocks().notice(Severity::Error, "recipient required");
         let json = serde_json::to_string(&app.snapshot()).unwrap();
         assert!(json.contains("recipient required"));
         assert!(json.contains("\"type\":\"notice\""));

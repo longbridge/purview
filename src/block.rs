@@ -165,6 +165,19 @@ pub enum Block {
         /// Notice text.
         text: String,
     },
+    /// Read-side rich media: an image / screenshot / chart.
+    Media {
+        /// Block id (library-assigned).
+        id: String,
+        /// MIME type, e.g. `image/png`.
+        mime_type: String,
+        /// Where to fetch it: an `https://`, `file://`, or inline
+        /// `data:<mime>;base64,…` URL.
+        url: String,
+        /// Text description — the semantic fallback for the agent.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        alt: Option<String>,
+    },
 }
 
 impl Block {
@@ -210,6 +223,29 @@ impl Block {
         }
     }
 
+    /// Build a truncated `table` block (§9): `rows` is the shown window,
+    /// starting at `offset`, out of `total` rows overall.
+    pub fn table_truncated<C, R, Row, Cell>(columns: C, rows: R, offset: u64, total: u64) -> Block
+    where
+        C: IntoIterator<Item = Cell>,
+        Cell: Into<String>,
+        R: IntoIterator<Item = Row>,
+        Row: IntoIterator,
+        <Row as IntoIterator>::Item: Serialize,
+    {
+        let mut block = Block::table(columns, rows);
+        if let Block::Table {
+            offset: o,
+            total: t,
+            ..
+        } = &mut block
+        {
+            *o = Some(offset);
+            *t = Some(total);
+        }
+        block
+    }
+
     /// Build an unordered `list` block. Items accept any `Serialize`.
     pub fn list<I, T>(items: I) -> Block
     where
@@ -240,6 +276,23 @@ impl Block {
         }
     }
 
+    /// Build a truncated `list` block (§9): `items` is the shown window,
+    /// starting at `offset`, out of `total` items overall. `ordered` selects an
+    /// ordered (`1. 2. 3.`) or unordered list.
+    pub fn list_truncated<I, T>(items: I, ordered: bool, offset: u64, total: u64) -> Block
+    where
+        I: IntoIterator<Item = T>,
+        T: Serialize,
+    {
+        Block::List {
+            id: String::new(),
+            items: items.into_iter().map(to_value).collect(),
+            ordered: ordered.then_some(true),
+            offset: Some(offset),
+            total: Some(total),
+        }
+    }
+
     /// Build a `notice` block.
     pub fn notice(severity: Severity, text: impl Into<String>) -> Block {
         Block::Notice {
@@ -257,6 +310,18 @@ impl Block {
         }
     }
 
+    /// Build a `media` block (read-side rich media: image / screenshot /
+    /// chart). `url` may be `https://`, `file://`, or an inline
+    /// `data:<mime>;base64,…` URL; `alt` starts empty (set it via the handle).
+    pub fn media(mime_type: impl Into<String>, url: impl Into<String>) -> Block {
+        Block::Media {
+            id: String::new(),
+            mime_type: mime_type.into(),
+            url: url.into(),
+            alt: None,
+        }
+    }
+
     /// The block's current id.
     pub(crate) fn id(&self) -> &str {
         match self {
@@ -265,7 +330,8 @@ impl Block {
             | Block::Table { id, .. }
             | Block::List { id, .. }
             | Block::Custom { id, .. }
-            | Block::Notice { id, .. } => id,
+            | Block::Notice { id, .. }
+            | Block::Media { id, .. } => id,
         }
     }
 
@@ -277,7 +343,8 @@ impl Block {
             | Block::Table { id, .. }
             | Block::List { id, .. }
             | Block::Custom { id, .. }
-            | Block::Notice { id, .. } => *id = new_id,
+            | Block::Notice { id, .. }
+            | Block::Media { id, .. } => *id = new_id,
         }
     }
 }

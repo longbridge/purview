@@ -12,8 +12,6 @@ use crate::block::{Block, to_value};
 pub struct WindowsSnapshot {
     /// The sole authoritative set of currently operable window ids.
     pub operable_window_ids: Vec<String>,
-    /// The currently foreground window id, if any.
-    pub focused_window_id: Option<String>,
     /// All windows, each inlining its content.
     pub windows: Vec<WindowOut>,
 }

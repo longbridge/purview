@@ -57,16 +57,17 @@ fn operable_ids(snapshot: &serde_json::Value) -> Vec<String> {
 #[tokio::test]
 async fn end_to_end_round_trip() {
     let (bridge, app) = GuiBridge::builder(|task| task()).build();
-    let order = app.open("Order", |w| {
-        let win = w.window();
-        w.action("submit", "Submit")
-            .destructive()
-            .on(on_ui(move |_p: NoArgs| {
-                win.open_modal("Confirm", |_d| {});
-                Ok::<_, ActionError>("submitted")
-            }));
-    });
-    let _report = app.open("Report", |_w| {});
+    let order = app.open("Order");
+    let win = order.clone();
+    order
+        .actions()
+        .add("submit", "Submit")
+        .destructive()
+        .on(on_ui(move |_p: NoArgs| {
+            win.open_modal("Confirm");
+            Ok::<_, ActionError>("submitted")
+        }));
+    let _report = app.open("Report");
     let order_id = order.id().to_string();
 
     let (cr, cw) = spawn_server(bridge);
@@ -147,7 +148,7 @@ impl ClientHandler for Recorder {
 #[tokio::test]
 async fn end_to_end_notifications() {
     let (bridge, app) = GuiBridge::builder(|task| task()).build();
-    let _first = app.open("First", |_w| {});
+    let _first = app.open("First");
 
     let (cr, cw) = spawn_server(bridge);
     let (tx, mut rx) = unbounded_channel();
@@ -180,8 +181,8 @@ async fn end_to_end_notifications() {
 }
 
 fn open_second(app: &AppHandle) {
-    app.open("Second", |w| {
-        w.action("go", "Go")
-            .on(on_ui(|_p: NoArgs| Ok::<_, ActionError>("ok")));
-    });
+    let win = app.open("Second");
+    win.actions()
+        .add("go", "Go")
+        .on(on_ui(|_p: NoArgs| Ok::<_, ActionError>("ok")));
 }
