@@ -47,20 +47,6 @@ pub enum ErrorCode {
     ActionTimeout,
 }
 
-impl ErrorCode {
-    /// The wire string for this code.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ErrorCode::StaleState => "stale_state",
-            ErrorCode::ValidationFailed => "validation_failed",
-            ErrorCode::BlockedByModal => "blocked_by_modal",
-            ErrorCode::WindowNotFound => "window_not_found",
-            ErrorCode::ActionNotAvailable => "action_not_available",
-            ErrorCode::ActionTimeout => "action_timeout",
-        }
-    }
-}
-
 /// A single field-level validation error (§7.3).
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]

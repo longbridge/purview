@@ -61,7 +61,7 @@ impl Ui {
 /// Used as `w.on_close(on_ui(|| real.destroy()))` or `.on(on_ui(|p| { ... }))`.
 /// The library treats it as `ui.run(f).await`, removing the
 /// `async |ui| ui.run(..).await` triple wrapping.
-pub struct OnUi<G>(pub G);
+pub struct OnUi<G>(pub(crate) G);
 
 /// Wrap a synchronous closure to run on the UI main thread. Use it for pure-UI
 /// actions.

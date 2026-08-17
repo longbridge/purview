@@ -70,22 +70,27 @@ where
     serde_json::from_value(params).map_err(|e| ActionError::field("_params", e.to_string()))
 }
 
-/// An opaque, stored action handler produced by [`IntoActionHandler`].
+/// An opaque, stored action handler produced by [`IntoActionHandler`]. An
+/// implementation detail of the `.on(...)` bridge; not constructed by users.
+#[doc(hidden)]
 pub struct RegisteredHandler(pub(crate) BoxedHandler);
 
-/// `.on(...)` accepts one of two forms: an `async` closure (tokio) or
-/// `on_ui(sync closure)` (main thread). `Marker` disambiguates the two blanket
-/// impls; `P` is fixed by the builder's parameter type.
+/// Bound satisfied by the closures accepted by `.on(...)`: an `async` closure
+/// (tokio) or `on_ui(sync closure)` (main thread). Sealed — users do not
+/// implement it. `Marker` disambiguates the two blanket impls; `P` is fixed by
+/// the builder's parameter type.
 pub trait IntoActionHandler<Marker, P> {
-    /// Box the closure into a stored handler, capturing `ui` for the on_ui
-    /// form.
+    /// Box the closure into a stored handler (internal).
+    #[doc(hidden)]
     fn into_handler(self, ui: Ui) -> RegisteredHandler;
 }
 
-/// Marker for the async-closure form.
+/// Disambiguating marker for the async-closure `.on(...)` form (internal).
+#[doc(hidden)]
 pub struct AsyncMarker;
 
-/// Marker for the `on_ui` form.
+/// Disambiguating marker for the `on_ui(...)` `.on(...)` form (internal).
+#[doc(hidden)]
 pub struct UiMarker;
 
 impl<P, F, Fut, O> IntoActionHandler<AsyncMarker, P> for F
