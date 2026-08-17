@@ -11,14 +11,14 @@
 //! things: **state → blocks** and **actions → their own operations**.
 //!
 //! It is framework-agnostic: no GUI toolkit is linked. Cross-thread work goes
-//! onto the UI main thread via a single registered hop
-//! ([`GuiBridgeBuilder::ui_thread`] plus [`Ui::run`] / [`on_ui`]).
+//! onto the UI main thread via a single registered hop (the closure passed to
+//! [`GuiBridge::builder`] plus [`Ui::run`] / [`on_ui`]).
 //!
 //! ```no_run
 //! use mcp_gui_bridge::{ActionError, GuiBridge, ServeError, on_ui};
 //!
 //! # async fn demo() -> Result<(), ServeError> {
-//! let (bridge, app) = GuiBridge::builder().build();
+//! let (bridge, app) = GuiBridge::builder(|task| task()).build();
 //! let _win = app.open("Order", |w| {
 //!     w.summary("Editing order #12345");
 //!     let _form = w.fields([("Recipient", ""), ("Amount", "$100.00")]);
@@ -42,10 +42,7 @@ mod state;
 mod ui;
 
 pub use crate::{
-    action::{
-        AsyncMarker, IntoActionHandler, IntoHook, NoArgs, RegisteredHandler, RegisteredHook,
-        UiMarker,
-    },
+    action::{AsyncMarker, IntoActionHandler, NoArgs, RegisteredHandler, UiMarker},
     block::{Block, Field, Severity},
     builder::{GuiBridge, GuiBridgeBuilder},
     error::{ActionError, ErrorCode, FieldError, ServeError},

@@ -16,10 +16,7 @@ use rmcp::{
 use serde_json::{Map, Value};
 
 use crate::{
-    action::{
-        Annotations, HandlerFuture, HookFuture, build_output_schema, empty_object_schema,
-        inject_expected_version,
-    },
+    action::Annotations,
     error::ActionError,
     handle::{Inner, OPENED},
     model::Outcome,
@@ -32,14 +29,10 @@ pub(crate) struct GuiBridgeServer {
     pub inner: Arc<Inner>,
 }
 
-enum Callable {
-    Handler(HandlerFuture),
-    Close(HookFuture),
-    Focus(HookFuture),
-}
-
 impl GuiBridgeServer {
-    /// Resolve and invoke an action, returning the protocol-level outcome.
+    /// Resolve and invoke an action, returning the protocol-level outcome. The
+    /// handler future is obtained under the state lock, then awaited after
+    /// releasing it (so the handler can re-lock via captured handles).
     async fn dispatch(
         &self,
         win_id: &str,
@@ -49,7 +42,7 @@ impl GuiBridgeServer {
         let expected = args.remove("expectedVersion").and_then(|v| v.as_i64());
         let args = Value::Object(args);
 
-        let callable = {
+        let fut = {
             let st = self.inner.state.lock().expect("state mutex poisoned");
             if !st.windows.contains_key(win_id) {
                 return Err(ActionError::window_not_found());
@@ -65,35 +58,12 @@ impl GuiBridgeServer {
                 return Err(ActionError::stale_state(w.version));
             }
             match w.actions.get(action) {
-                Some(a) if a.available => Callable::Handler((a.handler)(args)),
-                Some(_) => return Err(ActionError::action_not_available()),
-                None => match action {
-                    "close" => match &w.on_close {
-                        Some(hook) => Callable::Close(hook()),
-                        None => return Err(ActionError::action_not_available()),
-                    },
-                    "focus" => match &w.on_focus {
-                        Some(hook) => Callable::Focus(hook()),
-                        None => return Err(ActionError::action_not_available()),
-                    },
-                    _ => return Err(ActionError::action_not_available()),
-                },
+                Some(a) if a.available => (a.handler)(args),
+                _ => return Err(ActionError::action_not_available()),
             }
         };
 
-        match callable {
-            Callable::Handler(fut) => fut.await,
-            Callable::Close(hook) => {
-                hook.await;
-                self.inner.mutate_close(win_id);
-                Ok(Outcome::message("closed"))
-            }
-            Callable::Focus(hook) => {
-                hook.await;
-                self.inner.mutate_focus(win_id);
-                Ok(Outcome::message("focused"))
-            }
-        }
+        fut.await
     }
 
     fn tool_error(err: &ActionError) -> CallToolResult {
@@ -149,16 +119,10 @@ impl GuiBridgeServer {
             let Some(w) = st.windows.get(&win_id) else {
                 continue;
             };
-            for a in w.actions.values() {
+            for (name, a) in &w.actions {
                 if a.available {
-                    names.push(format!("{win_id}__{}", a.name));
+                    names.push(format!("{win_id}__{name}"));
                 }
-            }
-            if w.on_focus.is_some() && !w.actions.contains_key("focus") {
-                names.push(format!("{win_id}__focus"));
-            }
-            if w.on_close.is_some() && !w.actions.contains_key("close") {
-                names.push(format!("{win_id}__close"));
             }
         }
         names
@@ -170,19 +134,18 @@ fn make_tool(
     name: &str,
     title: &str,
     description: Option<&str>,
-    mut input_schema: Map<String, Value>,
-    output_schema: Map<String, Value>,
+    input_schema: Arc<Map<String, Value>>,
+    output_schema: Arc<Map<String, Value>>,
     ann: &Annotations,
 ) -> Tool {
-    inject_expected_version(&mut input_schema);
     let full_name = format!("{win_id}__{name}");
     let mut tool = Tool::new(
         full_name,
         description.unwrap_or(title).to_string(),
-        Arc::new(input_schema),
+        input_schema,
     );
     tool = tool.with_title(title.to_string());
-    tool = tool.with_raw_output_schema(Arc::new(output_schema));
+    tool = tool.with_raw_output_schema(output_schema);
     if !ann.is_empty() {
         let mut a = ToolAnnotations::new();
         if let Some(b) = ann.read_only {
@@ -284,40 +247,18 @@ impl ServerHandler for GuiBridgeServer {
             let Some(w) = st.windows.get(win_id) else {
                 continue;
             };
-            for action in w.actions.values() {
+            for (name, action) in &w.actions {
                 if !action.available {
                     continue;
                 }
                 tools.push(make_tool(
                     win_id,
-                    &action.name,
+                    name,
                     &action.title,
                     action.description.as_deref(),
                     action.input_schema.clone(),
                     action.output_schema.clone(),
                     &action.annotations,
-                ));
-            }
-            if w.on_focus.is_some() && !w.actions.contains_key("focus") {
-                tools.push(make_tool(
-                    win_id,
-                    "focus",
-                    "Focus window",
-                    Some("Bring this window to the foreground."),
-                    empty_object_schema(),
-                    build_output_schema(None),
-                    &Annotations::default(),
-                ));
-            }
-            if w.on_close.is_some() && !w.actions.contains_key("close") {
-                tools.push(make_tool(
-                    win_id,
-                    "close",
-                    "Close window",
-                    Some("Close this window or modal."),
-                    empty_object_schema(),
-                    build_output_schema(None),
-                    &Annotations::default(),
                 ));
             }
         }
@@ -367,7 +308,7 @@ mod tests {
 
     #[tokio::test]
     async fn capabilities_are_declared() {
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let caps = server_for(&app).get_info().capabilities;
         assert_eq!(caps.tools.and_then(|t| t.list_changed), Some(true));
         assert_eq!(caps.resources.and_then(|r| r.subscribe), Some(true));
@@ -375,7 +316,7 @@ mod tests {
 
     #[tokio::test]
     async fn blocked_by_modal_is_reported() {
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let b = app.open("B", |w| ok_action(w, "edit"));
         let _d1 = b.open_modal("D1", |_w| {});
         // B is blocked; calling its tool must fail at runtime (§7.2).
@@ -387,7 +328,7 @@ mod tests {
 
     #[tokio::test]
     async fn validation_failure_lists_fields() {
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let a = app.open("A", |w| {
             w.action("submit", "Submit").on(on_ui(|_p: NoArgs| {
                 Err::<Outcome, _>(ActionError::validation([
@@ -408,7 +349,7 @@ mod tests {
 
     #[tokio::test]
     async fn success_carries_structured_result() {
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let a = app.open("A", |w| {
             w.action("balance", "Balance").on(on_ui(|_p: NoArgs| {
                 Ok::<_, ActionError>(
@@ -426,34 +367,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn close_focus_tools_are_opt_in() {
-        let (_bridge, app) = GuiBridge::builder().build();
-        // No hooks -> no close/focus tools.
+    async fn no_reserved_tools_without_explicit_actions() {
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let plain = app.open("Plain", |_w| {});
-        let s = server_for(&app);
-        assert!(!s.tool_names().contains(&format!("{}__close", plain.id())));
-        assert!(!s.tool_names().contains(&format!("{}__focus", plain.id())));
+        let names = server_for(&app).tool_names();
+        // The library no longer auto-provides close/focus; a plain window has
+        // no tools at all.
+        assert!(
+            !names
+                .iter()
+                .any(|n| n.starts_with(&format!("{}__", plain.id())))
+        );
+    }
 
-        // Hooks -> tools appear.
+    #[tokio::test]
+    async fn user_defined_close_action_runs_and_removes_window() {
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let closed = Arc::new(AtomicBool::new(false));
         let flag = closed.clone();
         let w = app.open("Dialog", move |w| {
-            w.on_focus(on_ui(|| {}));
+            let win = w.window();
             let flag = flag.clone();
-            w.on_close(on_ui(move || flag.store(true, Ordering::SeqCst)));
+            w.action("close", "Close").on(on_ui(move |_p: NoArgs| {
+                flag.store(true, Ordering::SeqCst); // real close effect
+                win.close(); // projection bookkeeping
+                Ok::<_, ActionError>("closed")
+            }));
         });
         assert!(
             server_for(&app)
                 .tool_names()
                 .contains(&format!("{}__close", w.id()))
         );
-        assert!(
-            server_for(&app)
-                .tool_names()
-                .contains(&format!("{}__focus", w.id()))
-        );
 
-        // Calling close runs the hook and removes the window.
         server_for(&app)
             .run_tool(&format!("{}__close", w.id()), Map::new())
             .await;
@@ -462,22 +408,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn focus_tool_updates_focused_window() {
-        let (_bridge, app) = GuiBridge::builder().build();
-        let w = app.open("A", |w| {
-            w.on_focus(on_ui(|| {}));
-        });
-        assert!(!w.is_focused());
-        server_for(&app)
-            .run_tool(&format!("{}__focus", w.id()), Map::new())
-            .await;
-        assert!(w.is_focused());
-        assert_eq!(app.snapshot().focused_window_id.as_deref(), Some(w.id()));
-    }
-
-    #[tokio::test]
     async fn table_and_list_handles_mutate_content() {
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let mut table = None;
         let mut list = None;
         let _w = app.open("Data", |w| {
@@ -493,7 +425,7 @@ mod tests {
 
     #[tokio::test]
     async fn app_modal_nesting_collapses_to_leaf() {
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let _a = app.open("A", |_w| {});
         let m = app.open_app_modal("App modal", |_w| {});
         let n = m.open_modal("Nested", |_w| {});
@@ -504,7 +436,7 @@ mod tests {
 
     #[tokio::test]
     async fn tools_list_only_operable_and_named() {
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let a = app.open("A", |w| ok_action(w, "submit"));
         let b = app.open("B", |_w| {});
         let d1 = b.open_modal("D1", |w| ok_action(w, "confirm"));
@@ -522,7 +454,7 @@ mod tests {
 
     #[tokio::test]
     async fn stale_version_is_rejected() {
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let a = app.open("A", |w| ok_action(w, "edit"));
         let version = app.snapshot().windows[0].version;
 
@@ -540,7 +472,7 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_window_and_action() {
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let a = app.open("A", |w| ok_action(w, "edit"));
 
         let r1 = server_for(&app)
@@ -559,7 +491,7 @@ mod tests {
 
     #[tokio::test]
     async fn opened_window_ids_are_tracked() {
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let a = app.open("A", |w| {
             let win = w.window();
             w.action("submit", "Submit").on(on_ui(move |_p: NoArgs| {
@@ -581,7 +513,7 @@ mod tests {
 
     #[tokio::test]
     async fn appendix_a_modal_collapse_and_restore() {
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let a = app.open("Order edit", |w| {
             let win = w.window();
             w.action("submit", "Submit").on(on_ui(move |_p: NoArgs| {
@@ -626,7 +558,7 @@ mod tests {
 
     #[tokio::test]
     async fn app_modal_collapses_operability() {
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let _a = app.open("A", |_w| {});
         let m = app.open_app_modal("Upgrade required", |_w| {});
         let op = app.snapshot().operable_window_ids;
@@ -635,7 +567,7 @@ mod tests {
 
     #[tokio::test]
     async fn sensitive_value_is_redacted_in_snapshot() {
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let _w = app.open("Login", |w| {
             w.fields([crate::Field::sensitive("password")]);
         });
@@ -647,7 +579,7 @@ mod tests {
 
     #[tokio::test]
     async fn field_update_bumps_version() {
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let mut form = None;
         let _w = app.open("A", |w| {
             form = Some(w.fields([("Recipient", "")]));
@@ -663,7 +595,7 @@ mod tests {
     #[tokio::test]
     async fn notice_helper_used() {
         // Exercise the Severity/notice path so it is covered.
-        let (_bridge, app) = GuiBridge::builder().build();
+        let (_bridge, app) = GuiBridge::builder(|task| task()).build();
         let _w = app.open("A", |w| {
             w.notice(Severity::Error, "recipient required");
         });

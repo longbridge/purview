@@ -14,19 +14,28 @@ use tokio::sync::oneshot;
 pub(crate) type UiPost = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 
 /// Main-thread proxy handle (`Clone + Send + Sync`). Obtained via
-/// `AppHandle::ui()`.
+/// `AppHandle::ui()`; how it posts is fixed by
+/// [`GuiBridge::builder`](crate::GuiBridge::builder).
 #[derive(Clone)]
 pub struct Ui {
-    post: Option<UiPost>,
+    post: UiPost,
 }
 
 impl Ui {
-    pub(crate) fn new(post: Option<UiPost>) -> Self {
+    pub(crate) fn new(post: UiPost) -> Self {
         Ui { post }
     }
 
-    /// Run `f` on the main thread and return its value. When `.ui_thread` was
-    /// not registered, runs inline (headless / tests).
+    /// An inline runner: posted work runs on the current thread. Used as a
+    /// fallback once the bridge has been dropped; for a headless build, pass
+    /// `|task| task()` to the builder to get the same behaviour.
+    pub(crate) fn inline() -> Self {
+        Ui {
+            post: Arc::new(|task| task()),
+        }
+    }
+
+    /// Run `f` on the main thread and return its value.
     ///
     /// # Panics
     ///
@@ -37,17 +46,12 @@ impl Ui {
         F: FnOnce() -> R + Send + 'static,
         R: Send + 'static,
     {
-        match &self.post {
-            None => f(),
-            Some(post) => {
-                let (tx, rx) = oneshot::channel();
-                post(Box::new(move || {
-                    let _ = tx.send(f());
-                }));
-                rx.await
-                    .expect("ui_thread task was dropped (main loop gone?)")
-            }
-        }
+        let (tx, rx) = oneshot::channel();
+        (self.post)(Box::new(move || {
+            let _ = tx.send(f());
+        }));
+        rx.await
+            .expect("ui_thread task was dropped (main loop gone?)")
     }
 }
 
@@ -59,7 +63,27 @@ impl Ui {
 /// `async |ui| ui.run(..).await` triple wrapping.
 pub struct OnUi<G>(pub G);
 
-/// See [`OnUi`].
+/// Wrap a synchronous closure to run on the UI main thread. Use it for pure-UI
+/// actions.
+///
+/// # Examples
+///
+/// ```
+/// use mcp_gui_bridge::{ActionError, GuiBridge, on_ui};
+///
+/// let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+/// app.open("Panel", |w| {
+///     let win = w.window();
+///     // A pure-UI action, run entirely on the main thread.
+///     w.action("refresh", "Refresh")
+///         .on(on_ui(|_p| Ok::<_, ActionError>("refreshed")));
+///     // close/focus are ordinary actions you define yourself:
+///     w.action("close", "Close").on(on_ui(move |_p| {
+///         win.close(); // projection bookkeeping
+///         Ok::<_, ActionError>("closed")
+///     }));
+/// });
+/// ```
 pub fn on_ui<G>(g: G) -> OnUi<G> {
     OnUi(g)
 }

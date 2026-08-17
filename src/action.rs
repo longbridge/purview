@@ -49,17 +49,16 @@ impl Annotations {
 pub(crate) type HandlerFuture = Pin<Box<dyn Future<Output = Result<Outcome, ActionError>> + Send>>;
 pub(crate) type BoxedHandler = Box<dyn Fn(Value) -> HandlerFuture + Send + Sync>;
 
-pub(crate) type HookFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
-pub(crate) type BoxedHook = Box<dyn Fn() -> HookFuture + Send + Sync>;
-
-/// A fully registered action definition (stored on a window).
+/// A fully registered action definition (stored on a window). The action name
+/// is the key in the window's action map, so it is not duplicated here. Schemas
+/// are `Arc` so `tools/list` clones a pointer, not the map, and
+/// `expectedVersion` is injected once at registration.
 pub(crate) struct ActionSpec {
-    pub name: String,
     pub title: String,
     pub description: Option<String>,
     pub annotations: Annotations,
-    pub input_schema: Map<String, Value>,
-    pub output_schema: Map<String, Value>,
+    pub input_schema: Arc<Map<String, Value>>,
+    pub output_schema: Arc<Map<String, Value>>,
     pub available: bool,
     pub handler: BoxedHandler,
 }
@@ -73,9 +72,6 @@ where
 
 /// An opaque, stored action handler produced by [`IntoActionHandler`].
 pub struct RegisteredHandler(pub(crate) BoxedHandler);
-
-/// An opaque, stored lifecycle hook produced by [`IntoHook`].
-pub struct RegisteredHook(pub(crate) BoxedHook);
 
 /// `.on(...)` accepts one of two forms: an `async` closure (tokio) or
 /// `on_ui(sync closure)` (main thread). `Marker` disambiguates the two blanket
@@ -125,46 +121,6 @@ where
             Box::pin(async move {
                 let p = deserialize_params::<P>(params)?;
                 ui.run(move || g(p)).await.map(Into::into)
-            })
-        }))
-    }
-}
-
-/// Lifecycle hooks (`on_focus` / `on_close`) accept one of two forms:
-/// `on_ui(sync closure)` or an `async` closure taking `Ui`.
-pub trait IntoHook<Marker> {
-    /// Box the hook, capturing `ui`.
-    fn into_hook(self, ui: Ui) -> RegisteredHook;
-}
-
-impl<G> IntoHook<UiMarker> for OnUi<G>
-where
-    G: Fn() + Send + Sync + 'static,
-{
-    fn into_hook(self, ui: Ui) -> RegisteredHook {
-        let g = Arc::new(self.0);
-        RegisteredHook(Box::new(move || {
-            let g = g.clone();
-            let ui = ui.clone();
-            Box::pin(async move {
-                ui.run(move || g()).await;
-            })
-        }))
-    }
-}
-
-impl<F, Fut> IntoHook<AsyncMarker> for F
-where
-    F: Fn(Ui) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = ()> + Send + 'static,
-{
-    fn into_hook(self, ui: Ui) -> RegisteredHook {
-        let f = Arc::new(self);
-        RegisteredHook(Box::new(move || {
-            let f = f.clone();
-            let ui = ui.clone();
-            Box::pin(async move {
-                f(ui).await;
             })
         }))
     }

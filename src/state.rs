@@ -8,7 +8,7 @@ use indexmap::IndexMap;
 use serde_json::Value;
 
 use crate::{
-    action::{ActionSpec, BoxedHook},
+    action::ActionSpec,
     block::{Block, Field, Severity},
     model::{WindowOut, WindowsSnapshot},
 };
@@ -22,8 +22,6 @@ pub(crate) struct WindowInner {
     pub summary: Option<String>,
     pub blocks: Vec<Block>,
     pub actions: IndexMap<String, ActionSpec>,
-    pub on_focus: Option<BoxedHook>,
-    pub on_close: Option<BoxedHook>,
     block_seq: u64,
 }
 
@@ -37,8 +35,6 @@ impl WindowInner {
             summary: None,
             blocks: Vec::new(),
             actions: IndexMap::new(),
-            on_focus: None,
-            on_close: None,
             block_seq: 0,
         }
     }
@@ -298,9 +294,9 @@ impl AppState {
                     .map(|w| {
                         let mut ns: Vec<String> = w
                             .actions
-                            .values()
-                            .filter(|a| a.available)
-                            .map(|a| a.name.clone())
+                            .iter()
+                            .filter(|(_, a)| a.available)
+                            .map(|(name, _)| name.clone())
                             .collect();
                         ns.sort();
                         ns

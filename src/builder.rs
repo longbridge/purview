@@ -38,15 +38,43 @@ pub struct GuiBridge {
 }
 
 impl GuiBridge {
-    /// Start building a bridge.
-    pub fn builder() -> GuiBridgeBuilder {
+    /// Start building a bridge. You must supply how to post a closure onto the
+    /// UI main thread: the closure only enqueues `task` (returns `()`); results
+    /// flow back via [`Ui::run`]'s oneshot. For a headless build (no real UI),
+    /// pass `|task| task()` to run posted work inline on the caller's thread.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mcp_gui_bridge::GuiBridge;
+    /// // Headless / tests: run posted UI work inline.
+    /// let (_bridge, _app) = GuiBridge::builder(|task| task()).build();
+    /// ```
+    pub fn builder<F>(ui_thread: F) -> GuiBridgeBuilder
+    where
+        F: Fn(Box<dyn FnOnce() + Send>) + Send + Sync + 'static,
+    {
         GuiBridgeBuilder {
             instructions_extra: None,
-            ui_post: None,
+            ui_post: Arc::new(ui_thread),
         }
     }
 
     /// Serve over stdio (a single client). Runs until the connection closes.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run() -> Result<(), mcp_gui_bridge::ServeError> {
+    /// use mcp_gui_bridge::GuiBridge;
+    ///
+    /// let (bridge, app) = GuiBridge::builder(|task| task())
+    ///     .instructions_append("This is an order management app.")
+    ///     .build();
+    /// app.open("Main", |_w| { /* declare windows/actions */ });
+    /// bridge.serve_stdio().await
+    /// # }
+    /// ```
     ///
     /// # Errors
     ///
@@ -115,24 +143,13 @@ impl GuiBridge {
 /// Builder for [`GuiBridge`].
 pub struct GuiBridgeBuilder {
     instructions_extra: Option<String>,
-    ui_post: Option<UiPost>,
+    ui_post: UiPost,
 }
 
 impl GuiBridgeBuilder {
     /// Append application-specific text after the recommended instructions.
     pub fn instructions_append(mut self, extra: impl Into<String>) -> Self {
         self.instructions_extra = Some(extra.into());
-        self
-    }
-
-    /// Register how to post a closure onto the UI main-thread queue. The
-    /// closure only enqueues `task` (returns `()`); results flow back via
-    /// `Ui::run`'s oneshot. Omit for headless / pure-`Send` backends.
-    pub fn ui_thread<F>(mut self, post: F) -> Self
-    where
-        F: Fn(Box<dyn FnOnce() + Send>) + Send + Sync + 'static,
-    {
-        self.ui_post = Some(Arc::new(post));
         self
     }
 

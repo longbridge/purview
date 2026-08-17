@@ -289,7 +289,7 @@ operable set = { A, D2, C }</code></pre></div>
       <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
       <tbody>
         <tr><td><code>operableWindowIds</code></td><td>string[]</td><td class="req y">Yes</td><td><b>The single authoritative conclusion</b>: the ids of the windows operable at this moment. Modal chains and app-level collapse are already accounted for</td></tr>
-        <tr><td><code>focusedWindowId</code></td><td>string | null</td><td class="req s">Should</td><td>The id of the currently <b>foreground / active</b> window; calling <code>focus</code> changes it, and it may be <code>null</code> (the application as a whole has lost focus). <b>Unrelated to operability</b> — focus does not determine whether a window can be operated (see §2). A change to it emits only <code>updated</code></td></tr>
+        <tr><td><code>focusedWindowId</code></td><td>string | null</td><td class="req s">Should</td><td>The id of the currently <b>foreground / active</b> window; it changes as the foreground window changes (e.g. via an implementation's focus action), and it may be <code>null</code> (the application as a whole has lost focus). <b>Unrelated to operability</b> — focus does not determine whether a window can be operated (see §2). A change to it emits only <code>updated</code></td></tr>
         <tr><td><code>windows</code></td><td>Window[]</td><td class="req y">Yes</td><td>All windows, each <b>inlining its content</b> (see the Window object below); <b>the array order has no semantics</b> (it does not represent stacking / z-order, do not rely on the order)</td></tr>
       </tbody>
     </table></div>
@@ -455,16 +455,9 @@ operable set = { A, D2, C }</code></pre></div>
   }
 }</code></pre></div>
 
-    <h3>5.3 Reserved operations</h3>
-    <p>Only the two operations whose <b>semantics are consistent across any window</b> are fixed; the rest (switching views, opening new windows, etc.) are <b>application-specific</b>, and are customized by the implementation as ordinary window-level / app-level actions, not standardized in the protocol.</p>
-    <div class="twrap"><table>
-      <thead><tr><th>action</th><th>Semantics</th></tr></thead>
-      <tbody>
-        <tr><td><code>close</code></td><td>Close this window/modal (closing a modal yields the top back to the previous level)</td></tr>
-        <tr><td><code>focus</code></td><td>Activate/bring this window to the front and update <code>focusedWindowId</code>. The Client <span class="kw should">SHOULD</span> focus a window before operating on it, to keep the human and the machine looking at the same place</td></tr>
-      </tbody>
-    </table></div>
-    <p><b>Examples of application-specific operations</b> (ordinary actions, not reserved): switch view <code>w-A__switch_tab</code>, open new window <code>app__new_report</code> — the latter returns the new window id in its return value (see §5.4).</p>
+    <h3>5.3 No reserved operations</h3>
+    <p>The protocol <b>reserves no operation names</b>. Every operation — including common ones like closing a window, bringing it to the front, switching views, or opening a new window — is <b>application-specific</b> and exposed as an ordinary window-level / app-level action. There are no special-cased actions; an implementation defines exactly the actions it wants, each with its own name, parameters, and semantics.</p>
+    <p><b>Common conventional actions</b> (ordinary actions, named at the implementation's discretion): close a window <code>w-A__close</code> (closing a modal yields the top back to the previous level), bring a window to the front <code>w-A__focus</code> (which updates <code>focusedWindowId</code>), switch view <code>w-A__switch_tab</code>, open a new window <code>app__new_report</code> — the last returns the new window id in its return value (see §5.4). A client <span class="kw may">MAY</span> call a window's focus-style action before operating on it, to keep the human and the machine looking at the same place, when the implementation provides one.</p>
 
     <h3>5.4 Return values and failure</h3>
     <p>GUI operations often trigger an asynchronous timeline. A tool <span class="kw must">MUST</span> return only <b>after the operation has taken effect</b>, and <span class="kw should">SHOULD</span> include the final result and any subsequent UI hints. On <b>success</b> it returns the following fields — returning normally already indicates success, and there is <b>no <code>ok</code> boolean flag</b>:</p>
@@ -564,7 +557,7 @@ operable set = { A, D2, C }</code></pre></div>
     <div class="note quote">
       You are connected to a "multi-window desktop application" — read its UI and operate it on the user's behalf through the interface below.<br><br>
       <b>Reading the UI</b>: the single resource is <code>app://windows</code>, and one read gets everything. <code>operableWindowIds</code> = the windows you can operate at this moment (<b>the sole authority; only operate the ones in this list</b>); <code>focusedWindowId</code> = the current foreground window; each of <code>windows[]</code> contains <code>title</code>/<code>modal</code>/<code>ownerId</code>, plus the content <code>summary</code> (a one-sentence overview) + <code>blocks</code> (semantic UI content: text, fields, tables, notices…). Read the <code>summary</code> first to understand the window, then the <code>blocks</code> for details.<br><br>
-      <b>Operating</b>: everything is a window-level tool, named like <code>{winId}__{action}</code>; the list contains only the operations of "currently operable windows" — if you can see it, you can call it. Before acting on a window you can first call its <code>focus</code>, so the user sees which one you are acting on.<br><br>
+      <b>Operating</b>: everything is a window-level tool, named like <code>{winId}__{action}</code>; the list contains only the operations of "currently operable windows" — if you can see it, you can call it. If a window exposes a focus-style action, call it before acting so the user sees which one you are working on.<br><br>
       <b>Staying in sync</b>: when you receive an <code>updated</code> for <code>app://windows</code> or a tools-list-changed notification, re-read <code>app://windows</code> before deciding.<br><br>
       <b>Concurrent writes</b>: the user may be operating at the same time — you are not the only operating party. Attach <code>expectedVersion</code> (the window <code>version</code> you read) to write operations; if <code>stale_state</code> is returned, the UI has been changed, so re-read before deciding.<br><br>
       <b>Failure</b>: returned via <code>isError</code>, carrying a <code>code</code> (<code>stale_state</code>/<code>validation_failed</code>/<code>blocked_by_modal</code>…); <code>validation_failed</code> explains what is wrong per field, so correct accordingly and retry.<br><br>
@@ -679,7 +672,7 @@ operable set = { A, D2, C }</code></pre></div>
       <li>treat <code>operableWindowIds</code> as the sole basis for operability;</li>
       <li>carry <code>expectedVersion</code> on write operations, and correctly handle the error codes of §7.4;</li>
       <li>re-read <code>app://windows</code> before deciding after receiving a notification, rather than acting on a single mid-stream notification;</li>
-      <li><code>focus</code> a window before operating on it.</li>
+      <li>call a window's focus-style action before operating on it, when the implementation provides one.</li>
     </ol>
   </section>
 

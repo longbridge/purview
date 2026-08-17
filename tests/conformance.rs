@@ -5,7 +5,7 @@ use mcp_gui_bridge::{Field, GuiBridge};
 
 #[test]
 fn modal_chain_leaves_only_the_top_operable() {
-    let (_bridge, app) = GuiBridge::builder().build();
+    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
     let b = app.open("B", |_w| {});
     let d1 = b.open_modal("D1", |_w| {});
     let d2 = d1.open_modal("D2", |_w| {});
@@ -18,7 +18,7 @@ fn modal_chain_leaves_only_the_top_operable() {
 
 #[test]
 fn independent_windows_and_chains_coexist() {
-    let (_bridge, app) = GuiBridge::builder().build();
+    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
     let a = app.open("A", |_w| {});
     let c = app.open("C", |_w| {});
     let b = app.open("B", |_w| {});
@@ -32,7 +32,7 @@ fn independent_windows_and_chains_coexist() {
 
 #[test]
 fn win_ids_are_name_safe() {
-    let (_bridge, app) = GuiBridge::builder().build();
+    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
     let w = app.open("Some Title With Spaces 中文", |_w| {});
     assert!(
         w.id()
@@ -43,7 +43,7 @@ fn win_ids_are_name_safe() {
 
 #[test]
 fn ownership_topology_is_reported() {
-    let (_bridge, app) = GuiBridge::builder().build();
+    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
     let b = app.open("B", |_w| {});
     let d = b.open_modal("D", |_w| {});
     let snap = app.snapshot();
@@ -58,7 +58,7 @@ fn ownership_topology_is_reported() {
 
 #[test]
 fn sensitive_values_never_expose_plaintext() {
-    let (_bridge, app) = GuiBridge::builder().build();
+    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
     app.open("Login", |w| {
         w.fields([Field::sensitive("password"), Field::masked("token", "••ab")]);
     });
@@ -70,7 +70,7 @@ fn sensitive_values_never_expose_plaintext() {
 
 #[test]
 fn empty_when_no_windows() {
-    let (_bridge, app) = GuiBridge::builder().build();
+    let (_bridge, app) = GuiBridge::builder(|task| task()).build();
     let snap = app.snapshot();
     assert!(snap.operable_window_ids.is_empty());
     assert!(snap.windows.is_empty());

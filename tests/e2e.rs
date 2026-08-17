@@ -56,7 +56,7 @@ fn operable_ids(snapshot: &serde_json::Value) -> Vec<String> {
 
 #[tokio::test]
 async fn end_to_end_round_trip() {
-    let (bridge, app) = GuiBridge::builder().build();
+    let (bridge, app) = GuiBridge::builder(|task| task()).build();
     let order = app.open("Order", |w| {
         let win = w.window();
         w.action("submit", "Submit")
@@ -146,7 +146,7 @@ impl ClientHandler for Recorder {
 
 #[tokio::test]
 async fn end_to_end_notifications() {
-    let (bridge, app) = GuiBridge::builder().build();
+    let (bridge, app) = GuiBridge::builder(|task| task()).build();
     let _first = app.open("First", |_w| {});
 
     let (cr, cw) = spawn_server(bridge);

@@ -19,7 +19,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
     action::{
-        ActionSpec, Annotations, IntoActionHandler, IntoHook, NoArgs, build_output_schema,
+        ActionSpec, Annotations, IntoActionHandler, NoArgs, build_output_schema,
         empty_object_schema, inject_expected_version, schema_object,
     },
     block::{Block, Severity, to_value},
@@ -63,23 +63,6 @@ impl Inner {
         }
         r
     }
-
-    /// Bookkeeping for a `close` tool: remove the window and notify.
-    pub(crate) fn mutate_close(&self, win_id: &str) {
-        self.mutate(|st| (st.remove_window(win_id), true));
-    }
-
-    /// Bookkeeping for a `focus` tool: set the focused window and notify.
-    pub(crate) fn mutate_focus(&self, win_id: &str) {
-        self.mutate(|st| {
-            if st.windows.contains_key(win_id) && st.focused.as_deref() != Some(win_id) {
-                st.focused = Some(win_id.to_string());
-                ((), true)
-            } else {
-                ((), false)
-            }
-        });
-    }
 }
 
 /// Application handle for opening windows and reading the snapshot. Cheap to
@@ -106,11 +89,35 @@ impl AppHandle {
     pub fn ui(&self) -> Ui {
         match self.inner.upgrade() {
             Some(inner) => inner.ui.clone(),
-            None => Ui::new(None),
+            None => Ui::inline(),
         }
     }
 
     /// Open a normal top-level window and decorate it.
+    ///
+    /// The decorate closure fills the window's initial content and actions.
+    /// Blocks return typed handles you keep to maintain the projection later;
+    /// `w.window()` gives the window handle for capturing into action handlers.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mcp_gui_bridge::{ActionError, GuiBridge, Severity, on_ui};
+    ///
+    /// let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    /// let win = app.open("Order", |w| {
+    ///     w.summary("Editing order #12345");
+    ///     let form = w.fields([("Recipient", ""), ("Amount", "$100.00")]);
+    ///     w.notice(Severity::Error, "Recipient is required");
+    ///     w.action("submit", "Submit order")
+    ///         .destructive()
+    ///         .on(on_ui(move |_p| {
+    ///             form.set("Recipient", "Alice");
+    ///             Ok::<_, ActionError>("submitted")
+    ///         }));
+    /// });
+    /// assert!(win.is_operable());
+    /// ```
     pub fn open<F>(&self, title: impl Into<String>, decorate: F) -> Window
     where
         F: FnOnce(&mut WindowBuilder),
@@ -258,9 +265,10 @@ impl Window {
         }
     }
 
-    /// Protocol bookkeeping: remove this window (and its modal descendants),
-    /// recompute operability, and notify. Idempotent; does NOT run the
-    /// `on_close` hook (that is the agent-invoked `close` tool's real effect).
+    /// Remove this window (and its modal descendants), recompute operability,
+    /// and notify. Idempotent. Call it from your own `close` action handler
+    /// after the real window is destroyed, and from your GUI's window-closed
+    /// event to keep the projection in sync.
     pub fn close(&self) {
         if let Some(inner) = self.inner.upgrade() {
             inner.mutate(|st| {
@@ -270,8 +278,9 @@ impl Window {
         }
     }
 
-    /// Protocol bookkeeping: set this window as focused and notify. Idempotent;
-    /// does NOT run the `on_focus` hook.
+    /// Set this window as focused and notify. Idempotent. Call it from your own
+    /// `focus` action handler and from your GUI's focus-change event to keep
+    /// the projection in sync.
     pub fn focus(&self) {
         if let Some(inner) = self.inner.upgrade() {
             inner.mutate(|st| {
@@ -325,26 +334,6 @@ impl WindowBuilder {
     /// Set the initial summary.
     pub fn summary(&mut self, summary: impl Into<String>) -> &mut Self {
         self.inner.summary = Some(summary.into());
-        self
-    }
-
-    /// Register the real focus effect; enables the `focus` tool for this
-    /// window.
-    pub fn on_focus<H, M>(&mut self, hook: H) -> &mut Self
-    where
-        H: IntoHook<M>,
-    {
-        self.inner.on_focus = Some(hook.into_hook(self.ui.clone()).0);
-        self
-    }
-
-    /// Register the real close effect; enables the `close` tool for this
-    /// window.
-    pub fn on_close<H, M>(&mut self, hook: H) -> &mut Self
-    where
-        H: IntoHook<M>,
-    {
-        self.inner.on_close = Some(hook.into_hook(self.ui.clone()).0);
         self
     }
 
@@ -421,8 +410,8 @@ impl WindowBuilder {
         }
     }
 
-    pub(crate) fn push_action(&mut self, spec: ActionSpec) {
-        self.inner.actions.insert(spec.name.clone(), spec);
+    pub(crate) fn push_action(&mut self, name: String, spec: ActionSpec) {
+        self.inner.actions.insert(name, spec);
     }
 }
 
@@ -518,17 +507,16 @@ impl<'a, P> ActionBuilder<'a, P> {
         inject_expected_version(&mut input_schema);
         let output_schema = build_output_schema(self.result_schema);
         let spec = ActionSpec {
-            name: self.name.clone(),
             title: self.title,
             description: self.description,
             annotations: self.annotations,
-            input_schema,
-            output_schema,
+            input_schema: Arc::new(input_schema),
+            output_schema: Arc::new(output_schema),
             available: self.available,
             handler: handler.into_handler(self.builder.ui.clone()).0,
         };
         let win = self.builder.win.clone();
-        self.builder.push_action(spec);
+        self.builder.push_action(self.name.clone(), spec);
         ActionHandle {
             win: win.id,
             name: self.name,
@@ -590,11 +578,13 @@ pub(crate) struct BlockRef {
 }
 
 impl BlockRef {
-    fn mutate(&self, f: impl FnOnce(&mut WindowInner) -> bool) {
+    /// Run `f` against this block's window, passing the block id (borrowed, no
+    /// clone). Runs synchronously under the state lock.
+    fn mutate(&self, f: impl FnOnce(&mut WindowInner, &str) -> bool) {
         if let Some(inner) = self.inner.upgrade() {
             inner.mutate(|st| match st.windows.get_mut(&self.win) {
                 Some(w) => {
-                    let changed = f(w);
+                    let changed = f(w, &self.block);
                     ((), changed)
                 }
                 None => ((), false),
@@ -603,8 +593,7 @@ impl BlockRef {
     }
 
     fn remove(&self) {
-        let block = self.block.clone();
-        self.mutate(|w| w.remove_block(&block));
+        self.mutate(|w, id| w.remove_block(id));
     }
 }
 
@@ -613,11 +602,25 @@ impl BlockRef {
 pub struct FieldsHandle(BlockRef);
 
 impl FieldsHandle {
-    /// Set a field's value by label. The value accepts any `Serialize`.
+    /// Set a field's value by label. The value accepts any `Serialize`. Call
+    /// this from your UI's change events to keep the projection in sync.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mcp_gui_bridge::GuiBridge;
+    ///
+    /// let (_bridge, app) = GuiBridge::builder(|task| task()).build();
+    /// let mut form = None;
+    /// app.open("A", |w| form = Some(w.fields([("Name", "")])));
+    /// let form = form.unwrap();
+    /// // Later, when the real UI changes:
+    /// form.set("Name", "Alice");
+    /// form.set("Age", 30); // any Serialize value
+    /// ```
     pub fn set(&self, label: &str, value: impl Serialize) {
-        let block = self.0.block.clone();
         let value = to_value(value);
-        self.0.mutate(|w| w.set_field(&block, label, value));
+        self.0.mutate(move |w, id| w.set_field(id, label, value));
     }
 
     /// Remove this block.
@@ -633,9 +636,8 @@ pub struct NoticeHandle(BlockRef);
 impl NoticeHandle {
     /// Set the severity and text.
     pub fn set(&self, severity: Severity, text: impl Into<String>) {
-        let block = self.0.block.clone();
         let text = text.into();
-        self.0.mutate(|w| w.set_notice(&block, severity, text));
+        self.0.mutate(move |w, id| w.set_notice(id, severity, text));
     }
 
     /// Remove this block.
@@ -655,9 +657,8 @@ impl TableHandle {
         R: IntoIterator<Item = Cell>,
         Cell: Serialize,
     {
-        let block = self.0.block.clone();
         let cells: Vec<Value> = cells.into_iter().map(to_value).collect();
-        self.0.mutate(|w| w.push_row(&block, cells));
+        self.0.mutate(move |w, id| w.push_row(id, cells));
     }
 
     /// Remove this block.
@@ -673,9 +674,8 @@ pub struct ListHandle(BlockRef);
 impl ListHandle {
     /// Append an item. Items accept any `Serialize`.
     pub fn push(&self, item: impl Serialize) {
-        let block = self.0.block.clone();
         let item = to_value(item);
-        self.0.mutate(|w| w.push_item(&block, item));
+        self.0.mutate(move |w, id| w.push_item(id, item));
     }
 
     /// Remove this block.
@@ -691,9 +691,8 @@ pub struct TextHandle(BlockRef);
 impl TextHandle {
     /// Replace the text.
     pub fn set(&self, text: impl Into<String>) {
-        let block = self.0.block.clone();
         let new = Block::text(text);
-        self.0.mutate(|w| w.replace_block(&block, new));
+        self.0.mutate(move |w, id| w.replace_block(id, new));
     }
 
     /// Remove this block.
@@ -709,8 +708,7 @@ pub struct BlockHandle(BlockRef);
 impl BlockHandle {
     /// Replace the entire block, keeping its id.
     pub fn replace(&self, block: Block) {
-        let block_id = self.0.block.clone();
-        self.0.mutate(|w| w.replace_block(&block_id, block));
+        self.0.mutate(move |w, id| w.replace_block(id, block));
     }
 
     /// Remove this block.
