@@ -69,7 +69,7 @@ pub struct OnUi<G>(pub(crate) G);
 /// # Examples
 ///
 /// ```
-/// use mcp_gui_bridge::{ActionError, GuiBridge, on_ui};
+/// use purview::{ActionError, GuiBridge, on_ui};
 ///
 /// let (_bridge, app) = GuiBridge::builder(|task| task()).build();
 /// let win = app.open("Panel");

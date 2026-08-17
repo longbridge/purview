@@ -1,7 +1,7 @@
 //! Public-API conformance checks against the MCP GUI Bridge Protocol §11,
 //! exercising the crate as an external consumer would (state + snapshot).
 
-use mcp_gui_bridge::{Field, GuiBridge};
+use purview::{Field, GuiBridge};
 
 #[test]
 fn modal_chain_leaves_only_the_top_operable() {

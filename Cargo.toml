@@ -1,7 +1,10 @@
 [package]
-name = "mcp-gui-bridge"
+name = "purview"
 version = "0.1.0"
 edition = "2024"
+description = "Expose a multi-window desktop GUI to AI agents over MCP (the MCP GUI Bridge Protocol): read all windows, operate the operable ones."
+keywords = ["mcp", "gui", "agent", "llm", "bridge"]
+categories = ["gui", "api-bindings"]
 
 [dependencies]
 axum = "0.8.9"

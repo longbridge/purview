@@ -51,7 +51,7 @@ impl GuiBridge {
     /// # Examples
     ///
     /// ```
-    /// use mcp_gui_bridge::GuiBridge;
+    /// use purview::GuiBridge;
     /// // Headless / tests: run posted UI work inline.
     /// let (_bridge, _app) = GuiBridge::builder(|task| task()).build();
     /// ```
@@ -70,8 +70,8 @@ impl GuiBridge {
     /// # Examples
     ///
     /// ```no_run
-    /// # async fn run() -> Result<(), mcp_gui_bridge::ServeError> {
-    /// use mcp_gui_bridge::GuiBridge;
+    /// # async fn run() -> Result<(), purview::ServeError> {
+    /// use purview::GuiBridge;
     ///
     /// let (bridge, app) = GuiBridge::builder(|task| task())
     ///     .instructions_append("This is an order management app.")
@@ -142,7 +142,7 @@ impl GuiBridge {
     /// runtime of its own.
     ///
     /// ```no_run
-    /// # use mcp_gui_bridge::GuiBridge;
+    /// # use purview::GuiBridge;
     /// let (bridge, app) = GuiBridge::builder(|task| task()).build();
     /// // ... declare windows on `app` ...
     /// let running = bridge.spawn_stdio(); // background; GUI thread is free
@@ -245,17 +245,17 @@ impl RunningBridge {
     {
         let (tx, rx) = oneshot::channel();
         let thread = thread::Builder::new()
-            .name("mcp-gui-bridge".into())
+            .name("purview".into())
             .spawn(move || {
                 let rt = tokio::runtime::Builder::new_multi_thread()
                     .enable_all()
                     .build()
-                    .expect("build tokio runtime for mcp-gui-bridge");
+                    .expect("build tokio runtime for purview");
                 if let Err(e) = rt.block_on(body(rx)) {
-                    eprintln!("mcp-gui-bridge: server stopped with error: {e}");
+                    eprintln!("purview: server stopped with error: {e}");
                 }
             })
-            .expect("spawn mcp-gui-bridge thread");
+            .expect("spawn purview thread");
         RunningBridge {
             shutdown: Some(tx),
             thread: Some(thread),

@@ -1,4 +1,6 @@
-# mcp-gui-bridge
+# purview
+
+*A desktop app's UI, brought within an AI agent's purview — to read and to act on.*
 
 A Rust framework for exposing a multi-window GUI to AI agents over the
 [Model Context Protocol](https://modelcontextprotocol.io), implementing the
@@ -42,10 +44,10 @@ plumbing so you only describe your UI:
 
 The bridge is a projection of your real GUI, so you drive it from your GUI's own
 window events. The snippet below is pseudocode for the GUI side (`gui.*`,
-`real_window.*`) around the real `mcp_gui_bridge` calls.
+`real_window.*`) around the real `purview` calls.
 
 ```rust,ignore
-use mcp_gui_bridge::{ActionError, GuiBridge, Severity, on_ui};
+use purview::{ActionError, GuiBridge, Severity, on_ui};
 
 // 1. At startup: build the bridge and start serving.
 //    The closure is how the library posts work onto YOUR UI main thread

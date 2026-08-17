@@ -38,7 +38,7 @@
 //! [Threading](#threading)). For a headless build, pass `|task| task()`.
 //!
 //! ```
-//! use mcp_gui_bridge::GuiBridge;
+//! use purview::GuiBridge;
 //!
 //! let (bridge, app) = GuiBridge::builder(|task| task())
 //!     .instructions_append("This is an order-management app.")
@@ -54,7 +54,7 @@
 //! capture it into an action handler.
 //!
 //! ```
-//! # use mcp_gui_bridge::{ActionError, GuiBridge, Severity, on_ui};
+//! # use purview::{ActionError, GuiBridge, Severity, on_ui};
 //! # let (bridge, app) = GuiBridge::builder(|task| task()).build();
 //! let win = app.open("Order");
 //! win.set_summary("Editing order #12345");
@@ -90,7 +90,7 @@
 //! Version bumps and notifications are automatic.
 //!
 //! ```
-//! # use mcp_gui_bridge::{FieldsHandle, Window};
+//! # use purview::{FieldsHandle, Window};
 //! fn on_recipient_changed(form: &FieldsHandle, win: &Window, value: &str) {
 //!     form.set("Recipient", value); // any Serialize value; auto version++ + notify
 //!     win.set_summary(if value.is_empty() {
@@ -108,7 +108,7 @@
 //! never blocked; dropping the handle (or calling `.stop()`) shuts it down.
 //!
 //! ```no_run
-//! # let (bridge, app) = mcp_gui_bridge::GuiBridge::builder(|task| task()).build();
+//! # let (bridge, app) = purview::GuiBridge::builder(|task| task()).build();
 //! let running = bridge.spawn_stdio(); // or bridge.spawn_http("127.0.0.1:8931")
 //! // run your GUI event loop here; keep `running` alive for its lifetime.
 //! # let _ = (app, running);
@@ -118,7 +118,7 @@
 //! form until the connection closes.
 //!
 //! ```no_run
-//! # async fn run(bridge: mcp_gui_bridge::GuiBridge) -> Result<(), mcp_gui_bridge::ServeError> {
+//! # async fn run(bridge: purview::GuiBridge) -> Result<(), purview::ServeError> {
 //! bridge.serve_stdio().await // or bridge.serve_http("127.0.0.1:8931").await
 //! # }
 //! ```

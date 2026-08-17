@@ -105,7 +105,7 @@ impl AppHandle {
     /// # Examples
     ///
     /// ```
-    /// use mcp_gui_bridge::{ActionError, GuiBridge, Severity, on_ui};
+    /// use purview::{ActionError, GuiBridge, Severity, on_ui};
     ///
     /// let (_bridge, app) = GuiBridge::builder(|task| task()).build();
     /// let win = app.open("Order");
@@ -703,7 +703,7 @@ impl FieldsHandle {
     /// # Examples
     ///
     /// ```
-    /// use mcp_gui_bridge::GuiBridge;
+    /// use purview::GuiBridge;
     ///
     /// let (_bridge, app) = GuiBridge::builder(|task| task()).build();
     /// let win = app.open("A");

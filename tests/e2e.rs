@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use mcp_gui_bridge::{ActionError, AppHandle, GuiBridge, NoArgs, on_ui};
+use purview::{ActionError, AppHandle, GuiBridge, NoArgs, on_ui};
 use rmcp::{
     ClientHandler, ServiceExt,
     model::{
