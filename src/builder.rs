@@ -2,8 +2,9 @@
 //! entry points.
 
 use std::{
-    net::SocketAddr,
+    future::Future,
     sync::{Arc, Mutex},
+    thread,
 };
 
 use rmcp::{
@@ -15,9 +16,13 @@ use rmcp::{
     },
 };
 use tokio::{
-    net::TcpListener,
-    sync::mpsc::{self, UnboundedReceiver},
+    net::{TcpListener, ToSocketAddrs},
+    sync::{
+        mpsc::{self, UnboundedReceiver},
+        oneshot,
+    },
 };
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     error::ServeError,
@@ -97,8 +102,7 @@ impl GuiBridge {
         T: IntoTransport<RoleServer, E, A>,
         E: std::error::Error + Send + Sync + 'static,
     {
-        let rx = self.dirty_rx.take().expect("dirty receiver already taken");
-        tokio::spawn(run_notifier(self.inner.clone(), rx));
+        self.start_notifier();
         let server = GuiBridgeServer {
             inner: self.inner.clone(),
         };
@@ -111,19 +115,63 @@ impl GuiBridge {
     /// state (§10.1). Each session gets its own handler over the same core, and
     /// notifications broadcast to all sessions. Runs until the process ends.
     ///
-    /// The MCP endpoint is served at every path on `addr`. By default only
-    /// loopback `Host` headers are accepted (DNS-rebinding protection); expose
-    /// it to a LAN by fronting it with a reverse proxy or extending the config.
+    /// The MCP endpoint is served at every path on `addr` (accepts anything
+    /// [`ToSocketAddrs`](tokio::net::ToSocketAddrs) — a `"host:port"` string, a
+    /// `SocketAddr`, …). By default only loopback `Host` headers are accepted
+    /// (DNS-rebinding protection); expose it to a LAN via a reverse proxy.
     ///
     /// # Errors
     ///
     /// Returns an error if the address cannot be bound or the server exits
     /// abnormally.
-    pub async fn serve_http(mut self, addr: SocketAddr) -> Result<(), ServeError> {
+    pub async fn serve_http<A>(mut self, addr: A) -> Result<(), ServeError>
+    where
+        A: ToSocketAddrs,
+    {
+        self.start_notifier();
+        let router = Self::http_router(self.inner.clone());
+        let listener = TcpListener::bind(addr).await?;
+        axum::serve(listener, router).await?;
+        Ok(())
+    }
+
+    /// Run the server on a dedicated background thread with its own tokio
+    /// runtime, serving over stdio; returns immediately with a handle. Stops
+    /// when the handle is dropped or [`RunningBridge::stop`] is called. This is
+    /// the entry point for embedding the bridge in a GUI app that has no tokio
+    /// runtime of its own.
+    ///
+    /// ```no_run
+    /// # use mcp_gui_bridge::GuiBridge;
+    /// let (bridge, app) = GuiBridge::builder(|task| task()).build();
+    /// // ... declare windows on `app` ...
+    /// let running = bridge.spawn_stdio(); // background; GUI thread is free
+    /// // keep `running` alive for as long as the server should run.
+    /// # let _ = (app, running);
+    /// ```
+    pub fn spawn_stdio(self) -> RunningBridge {
+        RunningBridge::spawn(move |shutdown| async move {
+            self.serve_with_shutdown(stdio(), shutdown).await
+        })
+    }
+
+    /// Like [`spawn_stdio`](Self::spawn_stdio), but over Streamable HTTP
+    /// (multiple concurrent clients sharing one window state).
+    pub fn spawn_http<A>(self, addr: A) -> RunningBridge
+    where
+        A: ToSocketAddrs + Send + 'static,
+    {
+        RunningBridge::spawn(move |shutdown| async move {
+            self.serve_http_with_shutdown(addr, shutdown).await
+        })
+    }
+
+    fn start_notifier(&mut self) {
         let rx = self.dirty_rx.take().expect("dirty receiver already taken");
         tokio::spawn(run_notifier(self.inner.clone(), rx));
+    }
 
-        let inner = self.inner.clone();
+    fn http_router(inner: Arc<Inner>) -> axum::Router {
         let service = StreamableHttpService::new(
             move || {
                 Ok(GuiBridgeServer {
@@ -133,10 +181,105 @@ impl GuiBridge {
             Arc::new(LocalSessionManager::default()),
             StreamableHttpServerConfig::default(),
         );
-        let router = axum::Router::new().fallback_service(service);
-        let listener = TcpListener::bind(addr).await?;
-        axum::serve(listener, router).await?;
+        axum::Router::new().fallback_service(service)
+    }
+
+    async fn serve_with_shutdown<T, E, A>(
+        mut self,
+        transport: T,
+        shutdown: oneshot::Receiver<()>,
+    ) -> Result<(), ServeError>
+    where
+        T: IntoTransport<RoleServer, E, A>,
+        E: std::error::Error + Send + Sync + 'static,
+    {
+        self.start_notifier();
+        let ct = CancellationToken::new();
+        let watcher = ct.clone();
+        tokio::spawn(async move {
+            let _ = shutdown.await;
+            watcher.cancel();
+        });
+        let server = GuiBridgeServer {
+            inner: self.inner.clone(),
+        };
+        let running = server.serve_with_ct(transport, ct).await?;
+        running.waiting().await?;
         Ok(())
+    }
+
+    async fn serve_http_with_shutdown<A>(
+        mut self,
+        addr: A,
+        shutdown: oneshot::Receiver<()>,
+    ) -> Result<(), ServeError>
+    where
+        A: ToSocketAddrs,
+    {
+        self.start_notifier();
+        let router = Self::http_router(self.inner.clone());
+        let listener = TcpListener::bind(addr).await?;
+        axum::serve(listener, router)
+            .with_graceful_shutdown(async move {
+                let _ = shutdown.await;
+            })
+            .await?;
+        Ok(())
+    }
+}
+
+/// A handle to a bridge running on its own background thread (see
+/// [`GuiBridge::spawn_stdio`] / [`GuiBridge::spawn_http`]). The server is
+/// stopped gracefully when this handle is dropped or [`RunningBridge::stop`] is
+/// called.
+pub struct RunningBridge {
+    shutdown: Option<oneshot::Sender<()>>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl RunningBridge {
+    fn spawn<F, Fut>(body: F) -> RunningBridge
+    where
+        F: FnOnce(oneshot::Receiver<()>) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<(), ServeError>>,
+    {
+        let (tx, rx) = oneshot::channel();
+        let thread = thread::Builder::new()
+            .name("mcp-gui-bridge".into())
+            .spawn(move || {
+                let rt = tokio::runtime::Builder::new_multi_thread()
+                    .enable_all()
+                    .build()
+                    .expect("build tokio runtime for mcp-gui-bridge");
+                if let Err(e) = rt.block_on(body(rx)) {
+                    eprintln!("mcp-gui-bridge: server stopped with error: {e}");
+                }
+            })
+            .expect("spawn mcp-gui-bridge thread");
+        RunningBridge {
+            shutdown: Some(tx),
+            thread: Some(thread),
+        }
+    }
+
+    /// Stop the server and wait for the background thread to finish.
+    pub fn stop(mut self) {
+        self.shutdown();
+    }
+
+    fn shutdown(&mut self) {
+        if let Some(tx) = self.shutdown.take() {
+            let _ = tx.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for RunningBridge {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
 

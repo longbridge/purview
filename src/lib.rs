@@ -99,11 +99,23 @@
 //!
 //! ## 4. Serve
 //!
+//! **Embedded in a GUI** (no tokio runtime of your own): start the server on a
+//! dedicated background thread and keep the returned handle. The GUI thread is
+//! never blocked; dropping the handle (or calling `.stop()`) shuts it down.
+//!
+//! ```no_run
+//! # let (bridge, app) = mcp_gui_bridge::GuiBridge::builder(|task| task()).build();
+//! let running = bridge.spawn_stdio(); // or bridge.spawn_http("127.0.0.1:8931")
+//! // run your GUI event loop here; keep `running` alive for its lifetime.
+//! # let _ = (app, running);
+//! ```
+//!
+//! **Headless / server main** (you already run on tokio): await the blocking
+//! form until the connection closes.
+//!
 //! ```no_run
 //! # async fn run(bridge: mcp_gui_bridge::GuiBridge) -> Result<(), mcp_gui_bridge::ServeError> {
-//! bridge.serve_stdio().await
-//! // or, for multiple concurrent clients sharing one window state:
-//! // bridge.serve_http("127.0.0.1:8931".parse().unwrap()).await
+//! bridge.serve_stdio().await // or bridge.serve_http("127.0.0.1:8931").await
 //! # }
 //! ```
 //!
@@ -153,7 +165,7 @@ mod ui;
 pub use crate::{
     action::{AsyncMarker, IntoActionHandler, NoArgs, RegisteredHandler, UiMarker},
     block::{Block, Field, Severity},
-    builder::{GuiBridge, GuiBridgeBuilder},
+    builder::{GuiBridge, GuiBridgeBuilder, RunningBridge},
     error::{ActionError, ErrorCode, FieldError, ServeError},
     handle::{
         ActionBuilder, ActionHandle, AppHandle, BlockHandle, FieldsHandle, ListHandle,
