@@ -20,6 +20,30 @@ cargo run -p gpui-multi-window # {winId}__open {"title": "Notes"}
 
 Examples live in their own Cargo workspace (`examples/`), separate from the root one, so building or testing Purview itself never compiles a GUI toolkit.
 
+## The tools each one exposes
+
+Every tool is named `{winId}__{action}`; read `app://windows` for the current `winId`s.
+
+| Example | Window | Tool | Params |
+| --- | --- | --- | --- |
+| counter | `Counter` | `increment` / `decrement` | — |
+| todo | `Todos` | `add` | `{ text: string }` |
+| | | `toggle` / `remove` | `{ index: number }` (1-based; `remove` is `destructive`) |
+| | | `clear_done` | — (`destructive`; hidden until something is done) |
+| form | `Transfer` | `fill` | `{ recipient?, amount?, account? }` |
+| | | `submit` | — (`destructive`; opens the modal) |
+| | `Confirm transfer` | `confirm` / `cancel` | — |
+| dashboard | `Dashboard` | `page` | `{ offset: number }` (`read_only`) |
+| | | `pause` | — |
+| | | `report` | — (`read_only`, `async`) |
+| multi-window | `Library` | `open` | `{ title: string }` |
+| | each document | `append` | `{ line: string }` |
+| | | `clear` | — (`destructive`) |
+
+::: tip Watch the list change
+`form` and `multi-window` are the interesting ones. In `form`, submitting opens a modal and the `Transfer` tools **leave** `tools/list` until it is dismissed. In `multi-window`, each document you open adds its own pair. See [Free protocol behaviour](./protocol-behaviour).
+:::
+
 ## A checklist for your own integration
 
 1. **Install the bridge** where the live context exists — for gpui, inside `Application::run`.

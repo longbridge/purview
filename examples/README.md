@@ -28,6 +28,13 @@ sync through the same projection.
   listener and the agent action go through.
 - `on_entity` handlers driving the real gpui `Entity` on the main thread.
 
+**Tools** — all on the `Counter` window:
+
+| Tool | Params | Notes |
+| --- | --- | --- |
+| `increment` | — | Adds 1; returns `count = N` |
+| `decrement` | — | Subtracts 1; returns `count = N` |
+
 ```sh
 cargo run -p gpui-counter
 ```
@@ -44,6 +51,15 @@ What a real app needs beyond the minimal case.
 - **Field-level validation** with `ActionError::field`.
 - **Dynamic availability**: `clear_done` stays out of `tools/list` until
   something is actually done.
+
+**Tools** — all on the `Todos` window:
+
+| Tool | Params | Notes |
+| --- | --- | --- |
+| `add` | `{ text: string }` | Rejects empty text per-field; returns `{ total, done }` |
+| `toggle` | `{ index: number }` | 1-based row; out-of-range is a field error |
+| `remove` | `{ index: number }` | `destructive` |
+| `clear_done` | — | `destructive`; **absent from `tools/list`** until something is done |
 
 ```sh
 cargo run -p gpui-todo
@@ -64,6 +80,18 @@ Purview's most protocol-specific behaviour, made visible.
 - **Redaction**: `set_sensitive` keeps the account number mirrored but never
   exposed in `app://windows`.
 
+**Tools** — note which window each belongs to, since the modal changes what is offered:
+
+| Window | Tool | Params | Notes |
+| --- | --- | --- | --- |
+| `Transfer` | `fill` | `{ recipient?, amount?, account? }` | Every field optional, so an agent can patch one at a time |
+| `Transfer` | `submit` | — | `destructive`; validates, then opens the modal. Returns `{ recipient, amount }` |
+| `Confirm transfer` | `confirm` | — | Completes the transfer and closes the modal |
+| `Confirm transfer` | `cancel` | — | Dismisses the modal, leaving the form untouched |
+
+While the modal is open, `fill` and `submit` **disappear** from `tools/list` and only
+`confirm`/`cancel` remain — that is the operability rule, not example code.
+
 ```sh
 cargo run -p gpui-form
 # {winId}__submit → then confirm/cancel on the modal window
@@ -82,6 +110,14 @@ The read side: data that changes on its own, with the projection following.
   `ui.run(|app| …).await`.
 - `text` and `media` blocks.
 
+**Tools** — all on the `Dashboard` window:
+
+| Tool | Params | Notes |
+| --- | --- | --- |
+| `page` | `{ offset: number }` | `read_only`; moves the projected window of rows |
+| `pause` | — | Stops or restarts the feed |
+| `report` | — | `read_only`; **`async`** — does off-thread work, then hops back for `{ events, offset }` |
+
 ```sh
 cargo run -p gpui-dashboard
 # {winId}__page {"offset": 10}, {winId}__pause, {winId}__report
@@ -98,6 +134,17 @@ The case Purview is built for: many windows projected at once.
 - **Optimistic concurrency, for free**: tool calls may carry `expectedVersion`,
   and Purview rejects a stale one with `stale_state` *before* the handler runs.
   There is no code for it in the example — that is the point.
+
+**Tools** — the set grows as documents open:
+
+| Window | Tool | Params | Notes |
+| --- | --- | --- | --- |
+| `Library` | `open` | `{ title: string }` | Creates a document window; its id comes back in `openedWindowIds` |
+| each document | `append` | `{ line: string }` | Rejects empty lines per-field |
+| each document | `clear` | — | `destructive` |
+
+Every document window contributes its own `append`/`clear`, so `tools/list` reflects
+how many are open.
 
 ```sh
 cargo run -p gpui-multi-window

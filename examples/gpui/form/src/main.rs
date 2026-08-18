@@ -6,7 +6,7 @@
 //! until the modal closes. That is the bridge telling the agent "this window is
 //! blocked right now" in the only way an agent reliably understands: the tools
 //! are simply not offered. Nothing here implements that — the library derives it
-//! from `open_modal`.
+//! from `open_app_modal`.
 //!
 //! Also covered:
 //!

@@ -20,6 +20,30 @@ cargo run -p gpui-multi-window # {winId}__open {"title": "Notes"}
 
 範例位於它們自己的 Cargo workspace（`examples/`）中，與根 workspace 分開，所以建置或測試 Purview 本身時，永遠不會編譯任何 GUI 工具組。
 
+## 各範例提供的工具
+
+每個工具都命名為 `{winId}__{action}`；目前的 `winId` 請讀取 `app://windows` 取得。
+
+| 範例 | 視窗 | 工具 | 參數 |
+| --- | --- | --- | --- |
+| counter | `Counter` | `increment` / `decrement` | — |
+| todo | `Todos` | `add` | `{ text: string }` |
+| | | `toggle` / `remove` | `{ index: number }`（從 1 起算；`remove` 帶 `destructive`） |
+| | | `clear_done` | —（`destructive`；在沒有已完成項目之前處於隱藏狀態） |
+| form | `Transfer` | `fill` | `{ recipient?, amount?, account? }` |
+| | | `submit` | —（`destructive`；會開啟模態） |
+| | `Confirm transfer` | `confirm` / `cancel` | — |
+| dashboard | `Dashboard` | `page` | `{ offset: number }`（`read_only`） |
+| | | `pause` | — |
+| | | `report` | —（`read_only`、`async`） |
+| multi-window | `Library` | `open` | `{ title: string }` |
+| | 每個文件視窗 | `append` | `{ line: string }` |
+| | | `clear` | —（`destructive`） |
+
+::: tip 留意清單的變化
+`form` 與 `multi-window` 最值得觀察。在 `form` 中，提交會開啟模態，`Transfer` 的工具隨即**離開** `tools/list`，直到模態被關閉。在 `multi-window` 中，你每開啟一份文件，就會新增它自己的那一對工具。參見[免費獲得的協定行為](./protocol-behaviour)。
+:::
+
 ## 你自己整合時的檢查清單
 
 1. **在存活環境存在的地方安裝 bridge**——對 gpui 而言，就是在 `Application::run` 內部。
