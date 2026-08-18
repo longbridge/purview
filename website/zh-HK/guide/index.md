@@ -17,7 +17,7 @@ Purview 實作了 [MCP GUI Bridge Protocol v1.0](/zh-HK/spec/)。它位於你真
 | Crate | 使用時機 |
 | --- | --- |
 | `purview` | 總是需要。它是核心：投影、協定、伺服器。 |
-| `purview-gpui` | 你的 UI 用的是 [gpui](https://www.gpui.rs/)。它省去執行緒調度的樣板程式碼——參見 [為何需要 purview-gpui](./gpui)。 |
+| `purview-gpui` | 你的 UI 用的是 [gpui](https://www.gpui.rs/)。它省去執行緒調度的樣板程式碼——參見 [使用 purview-gpui](./gpui-setup)。 |
 
 ## 心智模型
 

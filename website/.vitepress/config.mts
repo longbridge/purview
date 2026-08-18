@@ -17,8 +17,7 @@ const sidebarEn = [
   {
     text: 'gpui integration',
     items: [
-      { text: 'Why purview-gpui', link: '/guide/gpui' },
-      { text: 'Setup & handlers', link: '/guide/gpui-setup' },
+      { text: 'Using purview-gpui', link: '/guide/gpui-setup' },
       { text: 'Complete example', link: '/guide/gpui-example' },
     ],
   },
@@ -51,8 +50,7 @@ const sidebarZhCN = [
   {
     text: 'gpui 集成',
     items: [
-      { text: '为什么需要 purview-gpui', link: '/zh-CN/guide/gpui' },
-      { text: '装配与处理器', link: '/zh-CN/guide/gpui-setup' },
+      { text: '使用 purview-gpui', link: '/zh-CN/guide/gpui-setup' },
       { text: '完整示例', link: '/zh-CN/guide/gpui-example' },
     ],
   },
@@ -85,8 +83,7 @@ const sidebarZhHK = [
   {
     text: 'gpui 整合',
     items: [
-      { text: '為何需要 purview-gpui', link: '/zh-HK/guide/gpui' },
-      { text: '裝配與處理器', link: '/zh-HK/guide/gpui-setup' },
+      { text: '使用 purview-gpui', link: '/zh-HK/guide/gpui-setup' },
       { text: '完整範例', link: '/zh-HK/guide/gpui-example' },
     ],
   },

@@ -34,7 +34,7 @@ fn on_recipient_changed(form: &FieldsHandle, win: &Window, value: &str) {
 }
 ```
 
-### 單一同步入口的習慣
+## 單一同步入口的習慣
 
 只要狀態不只是單一純量，就寫一個方法來鏡射當前狀態，並在每次變更之後呼叫它。這正是讓偏離不可能發生的關鍵：
 

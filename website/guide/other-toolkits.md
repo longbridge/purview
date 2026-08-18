@@ -15,7 +15,7 @@ let (bridge, app) = GuiBridge::builder(move |task: Box<dyn FnOnce(&mut MyCx) + S
 
 | Toolkit | The hop |
 | --- | --- |
-| gpui | Channel + a `cx.spawn` drain loop calling `cx.update` — packaged as [`purview-gpui`](./gpui) |
+| gpui | Channel + a `cx.spawn` drain loop calling `cx.update` — packaged as [`purview-gpui`](./gpui-setup) |
 | Slint | `slint::invoke_from_event_loop`; reach widgets via a weak handle |
 | GTK | `glib::idle_add` |
 | egui | Enqueue, drain on repaint |

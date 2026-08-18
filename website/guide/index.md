@@ -17,7 +17,7 @@ You never build protocol messages. You describe windows and keep them current; t
 | Crate | Use when |
 | --- | --- |
 | `purview` | Always. It is the core: projection, protocol, server. |
-| `purview-gpui` | Your UI is [gpui](https://www.gpui.rs/). It removes the thread-marshaling boilerplate — see [Why purview-gpui](./gpui). |
+| `purview-gpui` | Your UI is [gpui](https://www.gpui.rs/). It removes the thread-marshaling boilerplate — see [Using purview-gpui](./gpui-setup). |
 
 ## Mental model
 

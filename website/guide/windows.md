@@ -34,7 +34,7 @@ fn on_recipient_changed(form: &FieldsHandle, win: &Window, value: &str) {
 }
 ```
 
-### The one-sync habit
+## The one-sync habit
 
 For anything more than a single scalar, write one method that mirrors current state and call it after every mutation. This is what makes drift impossible:
 

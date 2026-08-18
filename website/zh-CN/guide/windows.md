@@ -34,7 +34,7 @@ fn on_recipient_changed(form: &FieldsHandle, win: &Window, value: &str) {
 }
 ```
 
-### 单一同步入口的习惯
+## 单一同步入口的习惯
 
 只要不是单个标量那么简单，就写一个方法把当前状态整体镜像过去，并在每次变更后调用它。这正是让失真无从发生的关键：
 
