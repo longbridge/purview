@@ -24,9 +24,9 @@ use crate::{
         empty_object_schema, inject_expected_version, schema_object,
     },
     block::{Block, Field, Severity, to_value},
-    model::WindowsSnapshot,
+    snapshot::WindowsSnapshot,
     notify::Broadcaster,
-    state::{AppState, WindowInner},
+    state::{AppState, WindowState},
     ui::Ui,
 };
 
@@ -38,8 +38,8 @@ tokio::task_local! {
 
 /// The shared core: window state plus the machinery around it. `Cx` is the host
 /// main-thread context (defaults to `()`); it is carried solely by `ui`, so
-/// `Inner<Cx>` is `Send + Sync` regardless of whether `Cx` is.
-pub(crate) struct Inner<Cx = ()> {
+/// `Core<Cx>` is `Send + Sync` regardless of whether `Cx` is.
+pub(crate) struct Core<Cx = ()> {
     pub state: Mutex<AppState>,
     pub op_lock: tokio::sync::Mutex<()>,
     pub dirty_tx: UnboundedSender<()>,
@@ -48,7 +48,7 @@ pub(crate) struct Inner<Cx = ()> {
     pub instructions: String,
 }
 
-impl<Cx> Inner<Cx> {
+impl<Cx> Core<Cx> {
     pub(crate) fn signal_dirty(&self) {
         // Unbounded send from any thread; the notifier task coalesces.
         let _ = self.dirty_tx.send(());
@@ -74,7 +74,7 @@ impl<Cx> Inner<Cx> {
 /// clone; safe to keep on any thread. `Cx` is the host main-thread context
 /// (defaults to `()`).
 pub struct AppHandle<Cx = ()> {
-    inner: Weak<Inner<Cx>>,
+    inner: Weak<Core<Cx>>,
 }
 
 // Manual `Clone`: deriving would spuriously require `Cx: Clone`.
@@ -87,7 +87,7 @@ impl<Cx> Clone for AppHandle<Cx> {
 }
 
 impl<Cx> AppHandle<Cx> {
-    pub(crate) fn new(inner: &Arc<Inner<Cx>>) -> Self {
+    pub(crate) fn new(inner: &Arc<Core<Cx>>) -> Self {
         AppHandle {
             inner: Arc::downgrade(inner),
         }
@@ -95,7 +95,7 @@ impl<Cx> AppHandle<Cx> {
 
     /// Upgrade to a strong core reference (used by tests).
     #[cfg(test)]
-    pub(crate) fn inner_arc(&self) -> Option<Arc<Inner<Cx>>> {
+    pub(crate) fn inner_arc(&self) -> Option<Arc<Core<Cx>>> {
         self.inner.upgrade()
     }
 
@@ -166,7 +166,7 @@ impl<Cx> AppHandle<Cx> {
 
 /// Shared open path used by both [`AppHandle`] and [`Window::open_modal`].
 pub(crate) fn open_with_inner<Cx>(
-    inner: &Arc<Inner<Cx>>,
+    inner: &Arc<Core<Cx>>,
     title: String,
     modal: bool,
     owner: Option<String>,
@@ -177,7 +177,7 @@ pub(crate) fn open_with_inner<Cx>(
     let win_id = {
         let mut st = inner.state.lock().expect("state mutex poisoned");
         let id = st.alloc_win_id();
-        st.insert_window(id.clone(), WindowInner::new(title, modal, owner));
+        st.insert_window(id.clone(), WindowState::new(title, modal, owner));
         id
     };
     // Record for automatic openedWindowIds if we are inside a handler.
@@ -194,7 +194,7 @@ pub(crate) fn open_with_inner<Cx>(
 /// main-thread context (defaults to `()`).
 pub struct Window<Cx = ()> {
     id: Arc<str>,
-    inner: Weak<Inner<Cx>>,
+    inner: Weak<Core<Cx>>,
 }
 
 // Manual `Clone`: deriving would spuriously require `Cx: Clone`.
@@ -614,7 +614,7 @@ impl<P, Cx> ActionBuilder<P, Cx> {
 pub struct ActionHandle<Cx = ()> {
     win: Arc<str>,
     name: String,
-    inner: Weak<Inner<Cx>>,
+    inner: Weak<Core<Cx>>,
 }
 
 // Manual `Clone`: deriving would spuriously require `Cx: Clone`.
@@ -728,7 +728,7 @@ impl<Cx> Clone for BlockRef<Cx> {
 impl<Cx> BlockRef<Cx> {
     /// Run `f` against this block's window, passing the block id (borrowed, no
     /// clone). Runs synchronously under the state lock.
-    fn mutate(&self, f: impl FnOnce(&mut WindowInner, &str) -> bool) {
+    fn mutate(&self, f: impl FnOnce(&mut WindowState, &str) -> bool) {
         if let Some(inner) = self.window.inner.upgrade() {
             inner.mutate(|st| match st.windows.get_mut(self.window.id.as_ref()) {
                 Some(w) => {

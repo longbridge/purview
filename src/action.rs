@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     error::ActionError,
-    model::Outcome,
+    snapshot::Outcome,
     ui::{OnUi, Ui},
 };
 

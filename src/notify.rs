@@ -9,7 +9,7 @@ use std::{
 use rmcp::{Peer, model::ResourceUpdatedNotificationParam, service::RoleServer};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use crate::handle::Inner;
+use crate::handle::Core;
 
 /// The canonical resource uri (§4.1).
 pub(crate) const WINDOWS_URI: &str = "app://windows";
@@ -46,7 +46,7 @@ impl Broadcaster {
 
 /// Drain "dirty" signals and broadcast. Always sends `resources/updated`;
 /// additionally sends `tools/list_changed` whenever the tool surface changed.
-pub(crate) async fn run_notifier<Cx>(inner: Arc<Inner<Cx>>, mut rx: UnboundedReceiver<()>) {
+pub(crate) async fn run_notifier<Cx>(inner: Arc<Core<Cx>>, mut rx: UnboundedReceiver<()>) {
     let mut last_sig = inner
         .state
         .lock()

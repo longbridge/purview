@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     error::ServeError,
-    handle::{AppHandle, Inner},
+    handle::{AppHandle, Core},
     notify::{Broadcaster, run_notifier},
     server::GuiBridgeServer,
     ui::{Ui, UiPost},
@@ -44,7 +44,7 @@ const DEFAULT_INSTRUCTIONS: &str = include_str!("instructions.txt");
 ///
 /// [`spawn_stdio`]: GuiBridge::spawn_stdio
 pub struct GuiBridge<Cx = ()> {
-    inner: Arc<Inner<Cx>>,
+    inner: Arc<Core<Cx>>,
     dirty_rx: Option<UnboundedReceiver<()>>,
 }
 
@@ -207,7 +207,7 @@ where
         tokio::spawn(run_notifier(self.inner.clone(), rx));
     }
 
-    fn http_router(inner: Arc<Inner<Cx>>) -> axum::Router {
+    fn http_router(inner: Arc<Core<Cx>>) -> axum::Router {
         let service = StreamableHttpService::new(
             move || {
                 Ok(GuiBridgeServer {
@@ -340,7 +340,7 @@ impl<Cx> GuiBridgeBuilder<Cx> {
             None => DEFAULT_INSTRUCTIONS.to_string(),
         };
         let (dirty_tx, dirty_rx) = mpsc::unbounded_channel();
-        let inner = Arc::new(Inner {
+        let inner = Arc::new(Core {
             state: Mutex::new(crate::state::AppState::new()),
             op_lock: tokio::sync::Mutex::new(()),
             dirty_tx,

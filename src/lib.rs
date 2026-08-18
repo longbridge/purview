@@ -154,17 +154,19 @@
 //!
 //! # Handler forms
 //!
-//! [`ActionBuilder::on`] takes one of three explicit forms:
+//! [`ActionBuilder::on`] takes one of these explicit forms:
 //!
-//! - [`on_ui`]`(|p| { … })` — runs on the main thread; pure-UI logic that does
-//!   not need the host context.
-//! - [`on_ui`]`(|p, cx| { … })` — runs on the main thread and receives the host
-//!   context `&mut Cx` (e.g. gpui's `&mut App`) to drive real widgets.
-//! - `|p| async move { … }` — runs on tokio for async business logic; reach the
-//!   UI thread inside with `app.ui().run(|cx| …).await`.
+//! - [`on_ui`]`(|p| { … })` / [`on_ui`]`(|| { … })` — run on the main thread;
+//!   pure-UI logic that does not need the host context (with or without params).
+//! - [`on_ui`]`(|p, cx| { … })` / [`on_ui`]`(|cx| { … })` — run on the main
+//!   thread and receive the host context `&mut Cx` (e.g. gpui's `&mut App`) to
+//!   drive real widgets (with or without params).
+//! - `|p| async move { … }` / `|| async move { … }` — run on tokio for async
+//!   business logic; reach the UI thread inside with `app.ui().run(|cx| …).await`.
 //!
 //! The parameter `p` is the tool's arguments, typed via
-//! [`ActionBuilder::params`] (defaulting to [`NoArgs`] when there are none).
+//! [`ActionBuilder::params`] (defaulting to [`NoArgs`] when there are none); the
+//! parameterless forms fix it to [`NoArgs`].
 //! Return `&str` / `String` / [`Outcome`] on success (e.g.
 //! `Outcome::message("done").with(result)`), or `Err(`[`ActionError`]`)` on
 //! failure (e.g. [`ActionError::field`] for a field-level validation error).
@@ -174,14 +176,14 @@ mod block;
 mod builder;
 mod error;
 mod handle;
-mod model;
 mod notify;
 mod server;
+mod snapshot;
 mod state;
 mod ui;
 
 pub use crate::{
-    action::{AsyncMarker, IntoActionHandler, NoArgs, RegisteredHandler, UiCtxMarker, UiMarker},
+    action::{IntoActionHandler, NoArgs, RegisteredHandler},
     block::{Block, Field, Severity},
     builder::{GuiBridge, GuiBridgeBuilder, RunningBridge},
     error::{ActionError, ErrorCode, FieldError, ServeError},
@@ -189,6 +191,6 @@ pub use crate::{
         ActionBuilder, ActionHandle, Actions, AppHandle, BlockHandle, BlockRef, Blocks,
         FieldsHandle, ListHandle, MediaHandle, NoticeHandle, TableHandle, TextHandle, Window,
     },
-    model::{Outcome, WindowOut, WindowsSnapshot},
+    snapshot::{Outcome, WindowOut, WindowsSnapshot},
     ui::{OnUi, Ui, on_ui},
 };

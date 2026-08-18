@@ -18,9 +18,9 @@ use serde_json::{Map, Value};
 use crate::{
     action::Annotations,
     error::ActionError,
-    handle::{Inner, OPENED},
-    model::Outcome,
+    handle::{Core, OPENED},
     notify::WINDOWS_URI,
+    snapshot::Outcome,
 };
 
 /// The rmcp server handler; wraps the shared core. `Cx` is the host
@@ -28,7 +28,7 @@ use crate::{
 /// 'static` for any `Cx: 'static` (the context is carried only inside the
 /// posting closure, never touched here).
 pub(crate) struct GuiBridgeServer<Cx = ()> {
-    pub inner: Arc<Inner<Cx>>,
+    pub inner: Arc<Core<Cx>>,
 }
 
 // Manual `Clone`: deriving would spuriously require `Cx: Clone`.

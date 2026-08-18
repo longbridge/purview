@@ -10,14 +10,14 @@ use serde_json::Value;
 use crate::{
     action::ActionSpec,
     block::{Block, Field, Severity},
-    model::{WindowOut, WindowsSnapshot},
+    snapshot::{WindowOut, WindowsSnapshot},
 };
 
 /// One available action's listed metadata, compared to detect
 /// `tools/list_changed` (name, title, and description all appear in
 /// `tools/list`).
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct ActionSig {
+pub(crate) struct ActionSignature {
     name: String,
     title: String,
     description: String,
@@ -25,13 +25,13 @@ pub(crate) struct ActionSig {
 
 /// One operable window's tool surface: its id and its available actions' sigs.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct WindowToolSig {
+pub(crate) struct WindowToolSignature {
     win_id: String,
-    actions: Vec<ActionSig>,
+    actions: Vec<ActionSignature>,
 }
 
 /// One window's internal state.
-pub(crate) struct WindowInner {
+pub(crate) struct WindowState {
     pub title: String,
     pub modal: bool,
     pub owner_id: Option<String>,
@@ -42,9 +42,9 @@ pub(crate) struct WindowInner {
     block_seq: u64,
 }
 
-impl WindowInner {
+impl WindowState {
     pub(crate) fn new(title: String, modal: bool, owner_id: Option<String>) -> Self {
-        WindowInner {
+        WindowState {
             title,
             modal,
             owner_id,
@@ -477,7 +477,7 @@ impl WindowInner {
 
 /// The whole application's window state.
 pub(crate) struct AppState {
-    pub windows: IndexMap<String, WindowInner>,
+    pub windows: IndexMap<String, WindowState>,
     win_seq: u64,
 }
 
@@ -494,7 +494,7 @@ impl AppState {
         format!("w{}", self.win_seq)
     }
 
-    pub(crate) fn insert_window(&mut self, id: String, window: WindowInner) {
+    pub(crate) fn insert_window(&mut self, id: String, window: WindowState) {
         self.windows.insert(id, window);
     }
 
@@ -573,19 +573,19 @@ impl AppState {
     /// window's available actions and their listed metadata (name, title,
     /// description). Used to decide `tools/list_changed`, so editing an
     /// action's title/description also flips it.
-    pub(crate) fn tools_signature(&self) -> Vec<WindowToolSig> {
-        let mut sig: Vec<WindowToolSig> = self
+    pub(crate) fn tools_signature(&self) -> Vec<WindowToolSignature> {
+        let mut sig: Vec<WindowToolSignature> = self
             .operable()
             .into_iter()
             .map(|win_id| {
-                let mut actions: Vec<ActionSig> = self
+                let mut actions: Vec<ActionSignature> = self
                     .windows
                     .get(&win_id)
                     .map(|w| {
                         w.actions
                             .iter()
                             .filter(|(_, a)| a.available)
-                            .map(|(name, a)| ActionSig {
+                            .map(|(name, a)| ActionSignature {
                                 name: name.clone(),
                                 title: a.title.clone(),
                                 description: a.description.clone().unwrap_or_default(),
@@ -594,7 +594,7 @@ impl AppState {
                     })
                     .unwrap_or_default();
                 actions.sort();
-                WindowToolSig { win_id, actions }
+                WindowToolSignature { win_id, actions }
             })
             .collect();
         sig.sort();
