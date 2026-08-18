@@ -6,7 +6,7 @@ const sidebarEn = [
   {
     text: 'Guide',
     items: [
-      { text: 'What purview is', link: '/guide/' },
+      { text: 'What Purview is', link: '/guide/' },
       { text: 'Quick start', link: '/guide/quick-start' },
       { text: 'Windows & blocks', link: '/guide/windows' },
       { text: 'Actions', link: '/guide/actions' },
@@ -40,7 +40,7 @@ const sidebarZhCN = [
   {
     text: '指南',
     items: [
-      { text: 'purview 是什么', link: '/zh-CN/guide/' },
+      { text: 'Purview 是什么', link: '/zh-CN/guide/' },
       { text: '快速开始', link: '/zh-CN/guide/quick-start' },
       { text: '窗口与内容块', link: '/zh-CN/guide/windows' },
       { text: '动作', link: '/zh-CN/guide/actions' },
@@ -74,7 +74,7 @@ const sidebarZhHK = [
   {
     text: '指南',
     items: [
-      { text: 'purview 是什麼', link: '/zh-HK/guide/' },
+      { text: 'Purview 是什麼', link: '/zh-HK/guide/' },
       { text: '快速開始', link: '/zh-HK/guide/quick-start' },
       { text: '視窗與內容區塊', link: '/zh-HK/guide/windows' },
       { text: '動作', link: '/zh-HK/guide/actions' },
