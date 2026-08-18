@@ -1,0 +1,31 @@
+# Examples
+
+Each example in the repository serves MCP on its own port, so several can run at once. Point an MCP client at the endpoint, read `app://windows`, then call the tools.
+
+| Example | Port | Covers |
+| --- | --- | --- |
+| `gpui/counter` | 8931 | The smallest end-to-end integration |
+| `gpui/todo` | 8932 | Tables, parameterized tools, validation, dynamic availability |
+| `gpui/form` | 8933 | Modal chains collapsing the operable set, redaction |
+| `gpui/dashboard` | 8934 | Self-updating state, truncation, `async` handlers |
+| `gpui/multi-window` | 8935 | Windows created at runtime, each with its own tools |
+
+```sh
+cargo run -p gpui-counter
+cargo run -p gpui-todo         # {winId}__add {"text": "buy milk"}
+cargo run -p gpui-form         # {winId}__submit → confirm/cancel on the modal
+cargo run -p gpui-dashboard    # {winId}__page {"offset": 10}
+cargo run -p gpui-multi-window # {winId}__open {"title": "Notes"}
+```
+
+Examples live in their own Cargo workspace (`examples/`), separate from the root one, so building or testing purview itself never compiles a GUI toolkit.
+
+## A checklist for your own integration
+
+1. **Install the bridge** where the live context exists — for gpui, inside `Application::run`.
+2. **Describe each window** and keep the block handles you will need.
+3. **Write one sync method** per view and call it after every mutation. Never write the projection anywhere else.
+4. **Register actions** that call the same code your buttons do.
+5. **Hide what is not callable** with `set_available`, and make sure modals can be dismissed.
+
+For the wire format and normative requirements, see the [protocol specification](/spec/).

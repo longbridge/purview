@@ -1,0 +1,103 @@
+# Setup & handlers
+
+## One-call setup
+
+Call `Bridge` inside `Application::run`, where the live `App` is in hand. It returns a `purview::AppHandle<App>` — from there you are back to the core API.
+
+```rust
+use gpui::*;
+use purview_gpui::Bridge;
+
+fn main() {
+    Application::new().run(|cx: &mut App| {
+        let papp = Bridge::new()
+            .instructions_append("A counter. Use increment/decrement.")
+            .install_http(cx, "127.0.0.1:8931");
+
+        // `papp` is a purview::AppHandle<App> — describe windows as usual.
+        let win = papp.open("Counter");
+        win.set_summary("A counter you can drive from the UI or an agent");
+    });
+}
+```
+
+| Method | Does |
+| --- | --- |
+| `Bridge::new()` | Starts the builder |
+| `.instructions_append(s)` | Same as the core builder's |
+| `.install_http(cx, addr)` | Serves Streamable HTTP on a background thread |
+| `.install_stdio(cx)` | Serves stdio on a background thread |
+
+### What it wires for you
+
+The `Send` channel, the poster, `build()`, the background server, and the main-thread drain loop. The `RunningBridge` is stashed in a gpui **global**, so its lifetime is exactly the `App`'s: the server stops gracefully when your app tears down, and there is no handle for you to accidentally drop.
+
+::: tip Install once per App
+A second install would replace the first and stop its server; a `debug_assert` catches it in development.
+:::
+
+## Entity handlers
+
+By hand, every action that drives a view repeats the same two moves — clone the entity, then `entity.update(app, …)`:
+
+```rust
+// Without the helper:
+let c = counter.clone();
+win.actions().add("increment", "Increment").on(on_ui(move |app: &mut App| {
+    let n = c.update(app, |c, cx| { c.bump(1, cx); c.count });
+    Ok::<_, ActionError>(Outcome::message(format!("count = {n}")))
+}));
+```
+
+`on_entity` collapses that. The closure receives `&mut V` and `&mut Context<V>` — the same pair a `cx.listener` gets, so an agent action and a button click are written the same way:
+
+```rust
+use purview_gpui::{on_entity, on_entity_with};
+
+// No parameters:
+win.actions().add("increment", "Increment").on(on_entity(&counter, |c, cx| {
+    c.bump(1, cx);
+    Ok::<_, ActionError>(Outcome::message(format!("count = {}", c.count)))
+}));
+
+// With parameters — pair it with .params::<T>() so the schema matches:
+win.actions().add("add", "Add a todo")
+    .params::<Add>()
+    .on(on_entity_with(&todos, |p: Add, this, cx| {
+        this.mutate(cx, |s| s.items.push(Todo::new(p.text)));
+        Ok::<_, ActionError>(Outcome::message("added"))
+    }));
+```
+
+::: tip When to skip it
+`on_entity` targets exactly one entity. A handler that touches several, or reads a global first, should use plain `on_ui(|cx: &mut App| …)` — always available.
+:::
+
+## Type aliases
+
+Every purview handle is generic over `Cx`. For gpui that is always `App`, so the crate ships aliases — which also resolves the clash between `purview::Window` and `gpui::Window`:
+
+| Alias | Is |
+| --- | --- |
+| `PvApp` | `AppHandle<App>` |
+| `PvWindow` | `Window<App>` — no clash with `gpui::Window` |
+| `PvFields`, `PvTable`, `PvList`, `PvText`, `PvNotice`, `PvMedia`, `PvBlock` | The block handles |
+| `PvAction`, `PvBlockRef`, `PvBlocks<'a>`, `PvActions<'a>` | The rest |
+| `PvUi` | `Ui<App>` — what an `async` handler captures to hop back |
+
+The crate also re-exports purview's non-generic types (`ActionError`, `Outcome`, `Severity`, `Block`, `Field`, `NoArgs`, `on_ui`), none of which clash with gpui — so `use purview_gpui::*;` is safe next to `use gpui::*;`.
+
+## cx.purview()
+
+`PurviewAppExt` reads the installed handle back out of the global. Because `Context<V>` derefs to `App`, it works inside any view or handler — so a window can open another without anyone threading an `AppHandle` through constructors:
+
+```rust
+use purview_gpui::PurviewAppExt;
+
+// Inside a cx.listener, or any handler with &mut App:
+let detail = cx.purview().open("Detail");
+detail.set_summary("Opened on demand");
+
+// Non-panicking variant when a bridge may not be installed:
+if let Some(app) = cx.try_purview() { /* … */ }
+```
