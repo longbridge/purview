@@ -1,39 +1,61 @@
 # Examples
 
-## `gpui-counter`
+All examples live in **this** workspace (`examples/Cargo.toml`), separate from the
+root one, so building or testing purview itself never compiles a GUI toolkit.
+They integrate via [`purview-gpui`](../purview-gpui), which hides the bridge
+glue: `Bridge::install_http` wires the channel, poster, background MCP server,
+main-thread drain loop, and keep-alive in one call.
 
-The smallest end-to-end **purview + [gpui](https://www.gpui.rs/)** integration: a
-counter window a human drives with buttons and an AI agent drives over MCP —
-both stay in sync through the same purview projection.
+| Example | Demonstrates |
+| --- | --- |
+| [`gpui/counter`](gpui/counter) | The smallest end-to-end integration |
+| [`gpui/todo`](gpui/todo) | Collections, parameterized tools, validation, dynamic availability |
 
-What it demonstrates:
+## `gpui/counter`
 
-- Binding the bridge to a real toolkit via `GuiBridge::builder::<App>(poster)`,
-  where `Cx = App`. The bridge is `Send` even though gpui's `App` is not, so
-  `spawn_http` runs the MCP server on a background thread while the app stays
-  on the main thread.
-- The one-line main-thread hop: purview posts `FnOnce(&mut App)` over a channel;
-  a single `cx.spawn` loop drains it with `cx.update(|app| …)`.
-- `on_ui(|app: &mut App|)` handlers driving the real `Entity` exactly like a
-  button click, and both paths writing back to the projection via one `bump()`.
+A counter window a human drives with buttons and an agent drives over MCP — both
+stay in sync through the same purview projection.
 
-### Run
+- One-call setup with `Bridge::install_http`, returning a `purview::AppHandle<App>`.
+- A `fields` block mirroring the count, updated through a single `bump()` that
+  both the button listener and the agent action go through.
+- `on_entity` handlers driving the real gpui `Entity` on the main thread, exactly
+  like a button click.
 
 ```sh
-cargo run --manifest-path examples/gpui-counter/Cargo.toml
+cargo run -p gpui-counter    # serves MCP at http://127.0.0.1:8931
 ```
 
-It opens a window and serves MCP over **Streamable HTTP** at
-`http://127.0.0.1:8931`. Point an MCP client at that endpoint to read
-`app://windows` and call the `{winId}__increment` / `{winId}__decrement` tools;
-you'll see the window's count update live, and button clicks show up in the
-snapshot the same way.
+Point an MCP client at that endpoint, read `app://windows`, then call
+`{winId}__increment` / `{winId}__decrement`. The window updates live, and button
+clicks show up in the next snapshot the same way.
 
-### Notes
+## `gpui/todo`
 
-- It's a **standalone crate** (its own `[workspace]`): purview itself must not
-  depend on a GUI toolkit.
-- `gpui` is pinned to the exact commit `gpui-component` builds against. Using
-  plain gpui (no component library) keeps a **single** `gpui` in the graph — a
-  `path` dependency on `gpui-component` would pull in a second, incompatible
-  `gpui` because it lives in its own workspace.
+A todo list — what a real app needs beyond the minimal case.
+
+- A **`table` block** mirroring a collection, rebuilt through one `sync()` so the
+  projection can never drift from the real state.
+- **Parameterized tools**: `.params::<T>()` turns a `JsonSchema` type into the
+  tool's `inputSchema`, `.returns::<R>()` into its `outputSchema`, and
+  `on_entity_with` hands the deserialized value to the handler.
+- **Field-level validation** with `ActionError::field`, which the agent receives
+  as a structured error instead of a string.
+- **Dynamic availability**: `clear_done` is hidden from `tools/list` until
+  something is actually done, so the agent only sees tools it can use.
+
+```sh
+cargo run -p gpui-todo       # serves MCP at http://127.0.0.1:8932
+```
+
+Try `{winId}__add {"text": "buy milk"}`, then `{winId}__toggle {"index": 1}`.
+Passing an out-of-range `index`, or an empty `text`, returns a field-level error.
+
+## Notes
+
+- `gpui` must resolve to a **single** copy in the graph. Each example pins
+  `gpui` to the version `gpui-component` builds against; keep them aligned when
+  upgrading (`cargo tree -i gpui` should list exactly one version).
+- Because this is its own workspace, examples cannot use the root's
+  `[workspace.dependencies]` — that is the intended trade-off for keeping gpui
+  out of purview's dependency graph.
