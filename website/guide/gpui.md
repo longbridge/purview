@@ -29,5 +29,5 @@ serde = { version = "1", features = ["derive"] }
 ```
 
 ::: warning Version alignment
-`gpui` must resolve to a **single** copy in the graph. If you also use `gpui-component`, keep it on a release pinning the same gpui, or the `App` types will not unify and the errors will be cryptic. Check with `cargo tree -i gpui`.
+`gpui` must resolve to a **single** copy in the graph — every crate in your project has to agree on the version, or the `App` types will not unify and the errors will be cryptic. Check with `cargo tree -i gpui`.
 :::

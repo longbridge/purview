@@ -29,5 +29,5 @@ serde = { version = "1", features = ["derive"] }
 ```
 
 ::: warning 版本對齊
-`gpui` 在相依圖中必須解析成**單一**副本。如果你同時用了 `gpui-component`，請讓它停在鎖定同一個 gpui 的發行版本上，否則 `App` 型別將無法統一，而錯誤訊息會相當難以理解。用 `cargo tree -i gpui` 檢查。
+`gpui` 在相依圖中必須解析成**單一**副本——專案裡所有 crate 都必須對版本達成一致，否則 `App` 型別將無法統一，而錯誤訊息會相當難以理解。用 `cargo tree -i gpui` 檢查。
 :::
