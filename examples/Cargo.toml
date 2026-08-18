@@ -1,0 +1,6 @@
+# Examples live in their own workspace: they depend on gpui, which must stay out
+# of the root workspace's graph so `cargo build`/`cargo test` on purview itself
+# never builds a GUI toolkit. Add new example crates to `members`.
+[workspace]
+resolver = "2"
+members = ["gpui/counter"]

@@ -1,8 +1,3 @@
-# Standalone example crate: it depends on gpui, so it must NOT be part of the
-# `purview` workspace. An empty `[workspace]` table makes this its own workspace
-# root, fully decoupled from the parent crate.
-[workspace]
-
 [package]
 name = "gpui-counter"
 version = "0.1.0"
@@ -13,7 +8,7 @@ publish = false
 # The gpui integration lives in purview-gpui; it re-exports the purview types
 # the example needs (via `Pv*` aliases and plain re-exports), so no direct
 # `purview` dependency is required here.
-purview-gpui = { path = "../../purview-gpui" }
+purview-gpui = { path = "../../../purview-gpui" }
 # Use the published crates.io releases: gpui-component pins gpui itself, so a
 # single gpui source is in the graph (no cross-workspace duplication, no git
 # fork). Keep `gpui` aligned with the version purview-gpui pins.

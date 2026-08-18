@@ -1,0 +1,22 @@
+[package]
+name = "purview"
+version = "0.1.0"
+edition = "2024"
+description = "Expose a multi-window desktop GUI to AI agents over MCP (the MCP GUI Bridge Protocol): read all windows, operate the operable ones."
+keywords = ["mcp", "gui", "agent", "llm", "bridge"]
+categories = ["gui", "api-bindings"]
+
+[dependencies]
+axum = "0.8.9"
+futures = "0.3.34"
+indexmap = "2.14.0"
+rmcp = { version = "3.1.2", features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }
+schemars = "1.2.2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = "2.0.20"
+tokio = { workspace = true, features = ["full"] }
+tokio-util = "0.7.19"
+
+[dev-dependencies]
+rmcp = { version = "3.1.2", features = ["client"] }
