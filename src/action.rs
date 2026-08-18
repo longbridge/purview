@@ -76,11 +76,11 @@ where
 pub struct RegisteredHandler(pub(crate) BoxedHandler);
 
 /// Bound satisfied by the closures accepted by `.on(...)`: an `async` closure
-/// (tokio), `on_ui(sync closure)` (main thread, pure logic), or
-/// `on_ui(sync closure taking &mut Cx)` (main thread, touching the host
-/// context). Sealed — users do not implement it. `Marker` disambiguates the
-/// blanket impls; `P` is the parameter type; `Cx` is the host main-thread
-/// context (defaults to `()`).
+/// (tokio), with or without params; or a synchronous `on_ui(…)` closure run on
+/// the main thread in any of four shapes — `|p|`, `|p, cx|`, `|cx|`, `||` —
+/// mixing params and the host context `&mut Cx`. Sealed — users do not
+/// implement it. `Marker` disambiguates the blanket impls; `P` is the parameter
+/// type; `Cx` is the host main-thread context (defaults to `()`).
 pub trait IntoActionHandler<Marker, P, Cx> {
     /// Box the closure into a stored handler (internal). `Cx` is erased once
     /// the closure captures the typed [`Ui<Cx>`].
@@ -92,6 +92,11 @@ pub trait IntoActionHandler<Marker, P, Cx> {
 #[doc(hidden)]
 pub struct AsyncMarker;
 
+/// Disambiguating marker for the parameterless async-closure `.on(|| async …)`
+/// form (internal).
+#[doc(hidden)]
+pub struct AsyncBareMarker;
+
 /// Disambiguating marker for the context-free `on_ui(...)` `.on(...)` form
 /// (internal).
 #[doc(hidden)]
@@ -101,6 +106,16 @@ pub struct UiMarker;
 /// (internal).
 #[doc(hidden)]
 pub struct UiCtxMarker;
+
+/// Disambiguating marker for the `on_ui(|&mut Cx|)` `.on(...)` form — host
+/// context only, no parameter (internal).
+#[doc(hidden)]
+pub struct UiCtxOnlyMarker;
+
+/// Disambiguating marker for the `on_ui(|| …)` `.on(...)` form — neither
+/// parameter nor host context (internal).
+#[doc(hidden)]
+pub struct UiBareMarker;
 
 impl<P, Cx, F, Fut, O> IntoActionHandler<AsyncMarker, P, Cx> for F
 where
@@ -117,6 +132,23 @@ where
                 let p = deserialize_params::<P>(params)?;
                 f(p).await.map(Into::into)
             })
+        }))
+    }
+}
+
+// Parameterless async form: `|| async { … }`. `P` is fixed to `NoArgs`, so it
+// only matches parameterless actions; the incoming params are ignored.
+impl<Cx, F, Fut, O> IntoActionHandler<AsyncBareMarker, NoArgs, Cx> for F
+where
+    O: Into<Outcome> + Send + 'static,
+    F: Fn() -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<O, ActionError>> + Send + 'static,
+{
+    fn into_handler(self, _ui: Ui<Cx>) -> RegisteredHandler {
+        let f = Arc::new(self);
+        RegisteredHandler(Box::new(move |_params| {
+            let f = f.clone();
+            Box::pin(async move { f().await.map(Into::into) })
         }))
     }
 }
@@ -157,6 +189,44 @@ where
                 let p = deserialize_params::<P>(params)?;
                 ui.run(move |cx: &mut Cx| g(p, cx)).await.map(Into::into)
             })
+        }))
+    }
+}
+
+// Context-only form: `on_ui(|&mut Cx|)`. `P` is fixed to `NoArgs`, so this only
+// matches parameterless actions (the default `ActionBuilder<NoArgs, _>`); the
+// incoming params are ignored, matching `NoArgs`'s "accept and drop" contract.
+impl<Cx, G, O> IntoActionHandler<UiCtxOnlyMarker, NoArgs, Cx> for OnUi<G>
+where
+    Cx: 'static,
+    O: Into<Outcome> + Send + 'static,
+    G: Fn(&mut Cx) -> Result<O, ActionError> + Send + Sync + 'static,
+{
+    fn into_handler(self, ui: Ui<Cx>) -> RegisteredHandler {
+        let g = Arc::new(self.0);
+        RegisteredHandler(Box::new(move |_params| {
+            let g = g.clone();
+            let ui = ui.clone();
+            Box::pin(async move { ui.run(move |cx: &mut Cx| g(cx)).await.map(Into::into) })
+        }))
+    }
+}
+
+// Bare form: `on_ui(|| …)`. Neither a parameter nor the host context. `P` is
+// fixed to `NoArgs`, so it only matches parameterless actions; the closure
+// still runs on the main thread (via `ui.run`), just without touching `Cx`.
+impl<Cx, G, O> IntoActionHandler<UiBareMarker, NoArgs, Cx> for OnUi<G>
+where
+    Cx: 'static,
+    O: Into<Outcome> + Send + 'static,
+    G: Fn() -> Result<O, ActionError> + Send + Sync + 'static,
+{
+    fn into_handler(self, ui: Ui<Cx>) -> RegisteredHandler {
+        let g = Arc::new(self.0);
+        RegisteredHandler(Box::new(move |_params| {
+            let g = g.clone();
+            let ui = ui.clone();
+            Box::pin(async move { ui.run(move |_cx: &mut Cx| g()).await.map(Into::into) })
         }))
     }
 }

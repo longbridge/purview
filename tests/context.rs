@@ -1,6 +1,7 @@
 //! The `Cx` (host main-thread context) binding: a non-`Send` context still
-//! yields a `Send` bridge, and both `on_ui` handler forms compile against it.
-//! This mirrors the gpui integration, where `Cx = App` and `App: !Send`.
+//! yields a `Send` bridge, and every `on_ui` / async handler form compiles
+//! against it. This mirrors the gpui integration, where `Cx = App` and
+//! `App: !Send`.
 
 use std::rc::Rc;
 
@@ -20,7 +21,7 @@ where
 }
 
 #[test]
-fn non_send_context_yields_send_bridge_and_both_handler_forms() {
+fn non_send_context_yields_send_bridge_and_all_handler_forms() {
     let (bridge, app) = GuiBridge::builder(|task: Box<dyn FnOnce(&mut NotSend) + Send>| {
         // A real host enqueues `task` onto its main loop, where it is later run
         // with the live context. Here we run it inline with a throwaway context
@@ -45,7 +46,10 @@ fn non_send_context_yields_send_bridge_and_both_handler_forms() {
     assert_send(&win);
     assert_send(&field);
 
-    // Context-taking handler: reaches `&mut Cx` to drive real widgets.
+    // All four `on_ui` forms and both async forms must resolve on the same
+    // window, exercising every `IntoActionHandler` impl and its marker.
+
+    // on_ui: params + cx (reaches `&mut Cx` to drive real widgets).
     let f = field.clone();
     win.actions()
         .add("inc", "Increment")
@@ -55,13 +59,33 @@ fn non_send_context_yields_send_bridge_and_both_handler_forms() {
             Ok::<_, ActionError>("incremented")
         }));
 
-    // Context-free shorthand still compiles on the same window.
+    // on_ui: params, no cx.
     win.actions()
         .add("noop", "No-op")
         .on(on_ui(|_p: NoArgs| Ok::<_, ActionError>("ok")));
 
-    // Async handlers remain context-free (they hop via `app.ui().run`).
+    // on_ui: no params, cx only.
+    let f = field.clone();
+    win.actions()
+        .add("bump", "Bump")
+        .on(on_ui(move |cx: &mut NotSend| {
+            cx.counter += 1;
+            f.set("Count", cx.counter);
+            Ok::<_, ActionError>("bumped")
+        }));
+
+    // on_ui: no params, no cx.
+    win.actions()
+        .add("ping", "Ping")
+        .on(on_ui(|| Ok::<_, ActionError>("pong")));
+
+    // Async: params (context-free — async hops via `app.ui().run`).
     win.actions()
         .add("load", "Load")
         .on(|_p: NoArgs| async move { Ok::<_, ActionError>("loaded") });
+
+    // Async: no params.
+    win.actions()
+        .add("tick", "Tick")
+        .on(|| async move { Ok::<_, ActionError>("ticked") });
 }

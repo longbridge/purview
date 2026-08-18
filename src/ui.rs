@@ -77,15 +77,17 @@ impl<Cx> Ui<Cx> {
 /// Declarative sugar marking a synchronous closure to run entirely on the main
 /// thread.
 ///
-/// Used as `.on(on_ui(|p| { ... }))` (pure logic) or
-/// `.on(on_ui(|p, cx| { ... }))` (touching the host context `&mut Cx`). The
-/// library treats it as `ui.run(f).await`, removing the
-/// `async |ui| ui.run(..).await` triple wrapping.
+/// Used in one of four shapes — `.on(on_ui(|p| …))` (pure logic),
+/// `.on(on_ui(|p, cx| …))` (touching the host context `&mut Cx`),
+/// `.on(on_ui(|cx| …))` (cx only), or `.on(on_ui(|| …))` (neither) — the last
+/// two for parameterless actions. The library treats it as `ui.run(f).await`,
+/// removing the `async |ui| ui.run(..).await` triple wrapping.
 pub struct OnUi<G>(pub(crate) G);
 
 /// Wrap a synchronous closure to run on the UI main thread. Use it for pure-UI
-/// actions. The closure may optionally take the host context `&mut Cx` as a
-/// second argument to reach real widgets (e.g. gpui's `&mut App`).
+/// actions. The closure may take the params (`|p|`), the host context `&mut Cx`
+/// to reach real widgets (e.g. gpui's `&mut App`), both (`|p, cx|`), or neither
+/// (`||`); the `|cx|` and `||` forms are for parameterless actions.
 ///
 /// # Examples
 ///

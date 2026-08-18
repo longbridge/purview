@@ -1,0 +1,22 @@
+# Standalone example crate: it depends on gpui, so it must NOT be part of the
+# `purview` package. An empty `[workspace]` table makes this its own workspace
+# root, fully decoupled from the parent crate.
+[workspace]
+
+[package]
+name = "gpui-counter"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+purview = { path = "../.." }
+# Use the published crates.io releases: gpui-component pins gpui itself, so a
+# single gpui source is in the graph (no cross-workspace duplication, no git
+# fork). This is the whole reason the example can use gpui-component.
+gpui = "0.2.2"
+gpui-component = "0.5.1"
+gpui-component-assets = "0.5.1"
+# tokio's mpsc is a plain sync primitive (no runtime needed to poll it), so it
+# works on gpui's own executor — no need for a separate channel crate.
+tokio = { version = "1", features = ["sync"] }

@@ -568,10 +568,11 @@ impl<P, Cx> ActionBuilder<P, Cx> {
         self
     }
 
-    /// Finalize with a handler. Accepts an `async` closure (tokio),
-    /// `on_ui(|p| …)` (main thread, pure logic), or `on_ui(|p, cx| …)` (main
-    /// thread, receiving the host context `&mut Cx`). Returns an
-    /// [`ActionHandle`].
+    /// Finalize with a handler. Accepts an `async` closure (tokio) — with
+    /// params (`|p| async …`) or without (`|| async …`) — or an `on_ui(…)`
+    /// closure that runs on the main thread in one of four shapes: `|p|`,
+    /// `|p, cx|`, `|cx|`, or `||` (any combination of params and the host
+    /// context `&mut Cx`). Returns an [`ActionHandle`].
     pub fn on<H, M>(self, handler: H) -> ActionHandle<Cx>
     where
         H: IntoActionHandler<M, P, Cx>,
