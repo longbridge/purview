@@ -1,0 +1,50 @@
+# purview
+
+Expose a multi-window desktop GUI to AI agents over MCP: an agent reads every
+window's structured state and operates the ones it is allowed to — while your
+users keep clicking buttons, in sync, on the same projection.
+
+Documentation: run `cd website && npm run dev`, or read the sources under
+[`website/`](website) — [guide](website/guide/index.md),
+[protocol specification](website/spec/index.md). Once GitHub Pages is enabled
+(Settings → Pages → Source: GitHub Actions) the site publishes automatically.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| [`purview/`](purview) | The core crate. Framework-agnostic: it links no GUI toolkit. |
+| [`purview-gpui/`](purview-gpui) | [gpui](https://www.gpui.rs/) integration — one-call setup, entity handlers, `Cx = App` aliases. |
+| [`examples/`](examples) | Runnable gpui examples, in their own workspace. |
+| [`website/`](website) | The VitePress documentation site (en / zh-CN / zh-HK). |
+| [`docs/code-style.md`](docs/code-style.md) | Conventions for this codebase. |
+
+## Quick look
+
+```rust
+// A counter a human and an agent can both drive. `bump()` is the only writer,
+// so the two can never disagree.
+let papp = Bridge::new()
+    .instructions_append("A counter. Use increment/decrement.")
+    .install_http(cx, "127.0.0.1:8931");
+
+let win = papp.open("Counter");
+let field = win.blocks().fields([("Count", 0)]);
+
+win.actions().add("increment", "Increment").on(on_entity(&counter, |c, cx| {
+    c.bump(1, cx);
+    Ok::<_, ActionError>(Outcome::message(format!("count = {}", c.count)))
+}));
+```
+
+## Development
+
+```sh
+cargo build --workspace        # purview + purview-gpui
+cargo test -p purview
+(cd examples && cargo build)   # the examples workspace (pulls in gpui)
+(cd website && npm run dev)    # the docs site
+```
+
+Examples and the website live in separate workspaces so that building or
+testing purview itself never compiles a GUI toolkit.

@@ -2,8 +2,8 @@
 #![warn(missing_docs)]
 
 //! Expose a multi-window GUI to AI agents over MCP, implementing the
-//! **MCP GUI Bridge Protocol v1.0** (see `docs/spec.html` at the repository
-//! root).
+//! **MCP GUI Bridge Protocol v1.0** (the specification lives in
+//! `website/spec/`).
 //! Built on [`rmcp`](https://crates.io/crates/rmcp) 3.1.
 //!
 //! # Mental model

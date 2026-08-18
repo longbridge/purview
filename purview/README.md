@@ -4,7 +4,7 @@
 
 A Rust framework for exposing a multi-window GUI to AI agents over the
 [Model Context Protocol](https://modelcontextprotocol.io), implementing the
-**MCP GUI Bridge Protocol v1.0** (see [`docs/spec.html`](../docs/spec.html)).
+**MCP GUI Bridge Protocol v1.0** (see [the specification](../website/spec/index.md)).
 
 Built on the official Rust SDK [`rmcp`](https://crates.io/crates/rmcp) 3.1.
 

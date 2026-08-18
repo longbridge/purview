@@ -104,6 +104,10 @@ const sidebarZhHK = [
   },
 ]
 
+// TODO: set this to the real repository once the remote is known; it drives the
+// GitHub social link and the per-page "edit this page" links.
+const REPO = 'https://github.com/longbridge/purview'
+
 export default defineConfig({
   title: 'purview',
   description:
@@ -118,7 +122,7 @@ export default defineConfig({
 
   themeConfig: {
     search: { provider: 'local' },
-    socialLinks: [{ icon: 'github', link: 'https://github.com/longbridge/purview' }],
+    socialLinks: [{ icon: 'github', link: REPO }],
   },
 
   locales: {
@@ -134,7 +138,7 @@ export default defineConfig({
         outline: { level: [2, 3], label: 'On this page' },
         docFooter: { prev: 'Previous', next: 'Next' },
         editLink: {
-          pattern: 'https://github.com/longbridge/purview/edit/main/website/:path',
+          pattern: `${REPO}/edit/main/website/:path`,
           text: 'Edit this page on GitHub',
         },
       },
@@ -157,7 +161,7 @@ export default defineConfig({
         sidebarMenuLabel: '菜单',
         langMenuLabel: '切换语言',
         editLink: {
-          pattern: 'https://github.com/longbridge/purview/edit/main/website/:path',
+          pattern: `${REPO}/edit/main/website/:path`,
           text: '在 GitHub 上编辑此页',
         },
       },
@@ -180,7 +184,7 @@ export default defineConfig({
         sidebarMenuLabel: '選單',
         langMenuLabel: '切換語言',
         editLink: {
-          pattern: 'https://github.com/longbridge/purview/edit/main/website/:path',
+          pattern: `${REPO}/edit/main/website/:path`,
           text: '在 GitHub 上編輯此頁',
         },
       },
