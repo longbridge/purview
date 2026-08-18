@@ -7,16 +7,21 @@ keywords = ["mcp", "gui", "agent", "llm", "bridge"]
 categories = ["gui", "api-bindings"]
 
 [dependencies]
-axum = "0.8.9"
-futures = "0.3.34"
-indexmap = "2.14.0"
-rmcp = { version = "3.1.2", features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }
-schemars = "1.2.2"
+axum = { workspace = true }
+futures = { workspace = true }
+indexmap = { workspace = true }
+rmcp = { workspace = true, features = [
+    "server",
+    "macros",
+    "transport-io",
+    "transport-streamable-http-server",
+] }
+schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-thiserror = "2.0.20"
+thiserror = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
-tokio-util = "0.7.19"
+tokio-util = { workspace = true }
 
 [dev-dependencies]
-rmcp = { version = "3.1.2", features = ["client"] }
+rmcp = { workspace = true, features = ["client"] }

@@ -6,6 +6,6 @@ description = "gpui integration for purview: one-call MCP bridge setup, entity-d
 
 [dependencies]
 purview = { path = "../purview" }
-gpui = "0.2.2"
+gpui = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }
