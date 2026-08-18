@@ -1,4 +1,4 @@
-# purview
+# Purview
 
 *A desktop app's UI, brought within an AI agent's purview — to read and to act on.*
 

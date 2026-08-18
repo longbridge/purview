@@ -1,7 +1,7 @@
 ---
 layout: home
 hero:
-  name: purview
+  name: Purview
   text: 让 AI Agent 读懂并操作你的 GUI
   tagline: 通过 MCP 把多窗口桌面应用暴露给 AI Agent——读取所有窗口，操作当前可操作的窗口；用户照常点按钮，两边始终基于同一份投影保持同步。
   actions:
@@ -22,5 +22,5 @@ features:
   - title: 一份投影，两个驱动方
     details: 人的输入和 Agent 的动作走同一条代码路径，因此不可能出现分歧。
   - title: 核心不绑定 GUI 框架
-    details: purview 本身不链接任何 GUI 库。它只需你注册一个闭包来抵达主线程——gpui、Slint、GTK、egui 皆可。
+    details: Purview 本身不链接任何 GUI 库。它只需你注册一个闭包来抵达主线程——gpui、Slint、GTK、egui 皆可。
 ---

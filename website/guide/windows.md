@@ -82,7 +82,7 @@ log.set_truncation(new_offset, new_total);
 
 ## Sensitive values
 
-Mark a field once; from then on you write it like any other, and purview redacts it on the way out:
+Mark a field once; from then on you write it like any other, and Purview redacts it on the way out:
 
 ```rust
 let f = win.blocks().fields([("Account", "")]);

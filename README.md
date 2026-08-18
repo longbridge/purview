@@ -1,4 +1,4 @@
-# purview
+# Purview
 
 Expose a multi-window desktop GUI to AI agents over MCP: an agent reads every
 window's structured state and operates the ones it is allowed to — while your
@@ -13,7 +13,7 @@ Documentation: run `cd website && npm run dev`, or read the sources under
 
 | Path | What |
 | --- | --- |
-| [`purview/`](purview) | The core crate. Framework-agnostic: it links no GUI toolkit. |
+| [`purview/`](Purview) | The core crate. Framework-agnostic: it links no GUI toolkit. |
 | [`purview-gpui/`](purview-gpui) | [gpui](https://www.gpui.rs/) integration — one-call setup, entity handlers, `Cx = App` aliases. |
 | [`examples/`](examples) | Runnable gpui examples, in their own workspace. |
 | [`website/`](website) | The VitePress documentation site (en / zh-CN / zh-HK). |
@@ -47,4 +47,4 @@ cargo test -p purview
 ```
 
 Examples and the website live in separate workspaces so that building or
-testing purview itself never compiles a GUI toolkit.
+testing Purview itself never compiles a GUI toolkit.

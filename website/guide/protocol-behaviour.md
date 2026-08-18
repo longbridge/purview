@@ -4,7 +4,7 @@ These are derived from the projection. There is no code to write for any of them
 
 ## Operability and modal chains
 
-Opening a modal changes which windows an agent may operate. purview recomputes `operableWindowIds` and **removes the blocked windows' tools from `tools/list`**: the clearest possible signal that a window is unavailable.
+Opening a modal changes which windows an agent may operate. Purview recomputes `operableWindowIds` and **removes the blocked windows' tools from `tools/list`**: the clearest possible signal that a window is unavailable.
 
 ```rust
 let confirm = win.open_modal("Confirm");   // window-modal: blocks its owner
@@ -24,7 +24,7 @@ A modal must carry the tools needed to dismiss it. If the parent's tools vanish 
 
 ## Optimistic concurrency
 
-Every window carries a `version`. A tool call may include `expectedVersion`; if it no longer matches, purview rejects the call with `stale_state` (and the current version) **before your handler runs**. Two agents cannot silently clobber each other, and you write nothing to get it.
+Every window carries a `version`. A tool call may include `expectedVersion`; if it no longer matches, Purview rejects the call with `stale_state` (and the current version) **before your handler runs**. Two agents cannot silently clobber each other, and you write nothing to get it.
 
 ## And the rest
 

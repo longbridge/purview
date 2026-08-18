@@ -37,4 +37,4 @@ Derive both the on-screen `notice` block and the error from the same `problems()
 
 ## You rarely construct `stale_state`
 
-purview checks `expectedVersion` itself, before your handler runs — see [Free protocol behaviour](./protocol-behaviour#optimistic-concurrency). The constructor exists for the rare case where your own business logic detects a conflict the projection could not.
+Purview checks `expectedVersion` itself, before your handler runs — see [Free protocol behaviour](./protocol-behaviour#optimistic-concurrency). The constructor exists for the rare case where your own business logic detects a conflict the projection could not.

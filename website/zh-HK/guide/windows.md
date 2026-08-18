@@ -82,7 +82,7 @@ log.set_truncation(new_offset, new_total);
 
 ## 敏感值
 
-只需標記欄位一次；之後你就像寫其他欄位一樣寫入它，purview 會在輸出時將其遮蔽：
+只需標記欄位一次；之後你就像寫其他欄位一樣寫入它，Purview 會在輸出時將其遮蔽：
 
 ```rust
 let f = win.blocks().fields([("Account", "")]);

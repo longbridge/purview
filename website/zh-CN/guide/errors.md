@@ -37,4 +37,4 @@ if !problems.is_empty() {
 
 ## 你很少需要自己构造 `stale_state`
 
-purview 会在你的处理器运行之前自行校验 `expectedVersion`——参见[开箱即得的协议行为](./protocol-behaviour)。这个构造函数只留给一种少见的情况：你自己的业务逻辑发现了投影无法察觉的冲突。
+Purview 会在你的处理器运行之前自行校验 `expectedVersion`——参见[开箱即得的协议行为](./protocol-behaviour)。这个构造函数只留给一种少见的情况：你自己的业务逻辑发现了投影无法察觉的冲突。

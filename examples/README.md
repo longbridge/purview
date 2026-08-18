@@ -1,7 +1,7 @@
 # Examples
 
 All examples live in **this** workspace (`examples/Cargo.toml`), separate from the
-root one, so building or testing purview itself never compiles a GUI toolkit.
+root one, so building or testing Purview itself never compiles a GUI toolkit.
 They integrate via [`purview-gpui`](../purview-gpui), which hides the bridge
 glue: `Bridge::install_http` wires the channel, poster, background MCP server,
 main-thread drain loop, and keep-alive in one call.
@@ -52,7 +52,7 @@ cargo run -p gpui-todo
 
 ## `gpui/form`
 
-purview's most protocol-specific behaviour, made visible.
+Purview's most protocol-specific behaviour, made visible.
 
 - **Modal chains collapse the operable set.** Submitting opens a confirmation
   modal, and the form's own tools *disappear from `tools/list`* until it is
@@ -89,14 +89,14 @@ cargo run -p gpui-dashboard
 
 ## `gpui/multi-window`
 
-The case purview is built for: many windows projected at once.
+The case Purview is built for: many windows projected at once.
 
 - **Windows created at runtime**, each with its own blocks and tools, so the
   agent's tool list grows and shrinks with the workspace.
 - **`cx.purview()`** (from `PurviewAppExt`) reaches the bridge inside a view, so
   no `AppHandle` has to be threaded through constructors.
 - **Optimistic concurrency, for free**: tool calls may carry `expectedVersion`,
-  and purview rejects a stale one with `stale_state` *before* the handler runs.
+  and Purview rejects a stale one with `stale_state` *before* the handler runs.
   There is no code for it in the example — that is the point.
 
 ```sh
@@ -111,4 +111,4 @@ cargo run -p gpui-multi-window
   upgrading (`cargo tree -i gpui` should list exactly one version).
 - Because this is its own workspace, examples cannot use the root's
   `[workspace.dependencies]` — that is the intended trade-off for keeping gpui
-  out of purview's dependency graph.
+  out of Purview's dependency graph.

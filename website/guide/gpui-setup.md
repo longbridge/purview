@@ -75,7 +75,7 @@ win.actions().add("add", "Add a todo")
 
 ## Type aliases
 
-Every purview handle is generic over `Cx`. For gpui that is always `App`, so the crate ships aliases — which also resolves the clash between `purview::Window` and `gpui::Window`:
+Every Purview handle is generic over `Cx`. For gpui that is always `App`, so the crate ships aliases — which also resolves the clash between `purview::Window` and `gpui::Window`:
 
 | Alias | Is |
 | --- | --- |
@@ -85,9 +85,9 @@ Every purview handle is generic over `Cx`. For gpui that is always `App`, so the
 | `PvAction`, `PvBlockRef`, `PvBlocks<'a>`, `PvActions<'a>` | The rest |
 | `PvUi` | `Ui<App>` — what an `async` handler captures to hop back |
 
-The crate also re-exports purview's non-generic types (`ActionError`, `Outcome`, `Severity`, `Block`, `Field`, `NoArgs`, `on_ui`), none of which clash with gpui — so `use purview_gpui::*;` is safe next to `use gpui::*;`.
+The crate also re-exports Purview's non-generic types (`ActionError`, `Outcome`, `Severity`, `Block`, `Field`, `NoArgs`, `on_ui`), none of which clash with gpui — so `use purview_gpui::*;` is safe next to `use gpui::*;`.
 
-## cx.purview()
+## cx.Purview()
 
 `PurviewAppExt` reads the installed handle back out of the global. Because `Context<V>` derefs to `App`, it works inside any view or handler — so a window can open another without anyone threading an `AppHandle` through constructors:
 

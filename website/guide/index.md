@@ -1,6 +1,6 @@
-# What purview is
+# What Purview is
 
-purview implements the [MCP GUI Bridge Protocol v1.0](/spec/). It sits between your real GUI and an MCP client, serving a **projection** of your application: a set of windows, each carrying semantic blocks (fields, tables, lists, notices, media…) and actions.
+Purview implements the [MCP GUI Bridge Protocol v1.0](/spec/). It sits between your real GUI and an MCP client, serving a **projection** of your application: a set of windows, each carrying semantic blocks (fields, tables, lists, notices, media…) and actions.
 
 You never build protocol messages. You describe windows and keep them current; the library serves them.
 

@@ -82,7 +82,7 @@ log.set_truncation(new_offset, new_total);
 
 ## 敏感数据
 
-只需标记一次；此后你像写普通字段一样写它，purview 会在输出时自动脱敏：
+只需标记一次；此后你像写普通字段一样写它，Purview 会在输出时自动脱敏：
 
 ```rust
 let f = win.blocks().fields([("Account", "")]);

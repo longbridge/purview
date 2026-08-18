@@ -18,7 +18,7 @@ cargo run -p gpui-dashboard    # {winId}__page {"offset": 10}
 cargo run -p gpui-multi-window # {winId}__open {"title": "Notes"}
 ```
 
-範例位於它們自己的 Cargo workspace（`examples/`）中，與根 workspace 分開，所以建置或測試 purview 本身時，永遠不會編譯任何 GUI 工具組。
+範例位於它們自己的 Cargo workspace（`examples/`）中，與根 workspace 分開，所以建置或測試 Purview 本身時，永遠不會編譯任何 GUI 工具組。
 
 ## 你自己整合時的檢查清單
 

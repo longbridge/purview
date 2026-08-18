@@ -75,7 +75,7 @@ win.actions().add("add", "Add a todo")
 
 ## 类型别名
 
-purview 的每个句柄都对 `Cx` 泛型。在 gpui 里 `Cx` 恒为 `App`，因此该 crate 提供了一组别名——这同时也解决了 `purview::Window` 与 `gpui::Window` 的命名冲突：
+Purview 的每个句柄都对 `Cx` 泛型。在 gpui 里 `Cx` 恒为 `App`，因此该 crate 提供了一组别名——这同时也解决了 `purview::Window` 与 `gpui::Window` 的命名冲突：
 
 | 别名 | 等价于 |
 | --- | --- |
@@ -85,9 +85,9 @@ purview 的每个句柄都对 `Cx` 泛型。在 gpui 里 `Cx` 恒为 `App`，因
 | `PvAction`、`PvBlockRef`、`PvBlocks<'a>`、`PvActions<'a>` | 其余类型 |
 | `PvUi` | `Ui<App>`——`async` 处理器用来切回主线程的那个句柄 |
 
-该 crate 还重新导出了 purview 的非泛型类型（`ActionError`、`Outcome`、`Severity`、`Block`、`Field`、`NoArgs`、`on_ui`），它们都不与 gpui 冲突——所以 `use purview_gpui::*;` 可以和 `use gpui::*;` 放在一起，不会有问题。
+该 crate 还重新导出了 Purview 的非泛型类型（`ActionError`、`Outcome`、`Severity`、`Block`、`Field`、`NoArgs`、`on_ui`），它们都不与 gpui 冲突——所以 `use purview_gpui::*;` 可以和 `use gpui::*;` 放在一起，不会有问题。
 
-## cx.purview()
+## cx.Purview()
 
 `PurviewAppExt` 可以把已安装的句柄从 global 里取回来。由于 `Context<V>` 会 deref 到 `App`，它在任何视图或处理器内部都能用——于是一个窗口可以打开另一个窗口，而不必让谁把 `AppHandle` 一路穿过各层构造函数：
 

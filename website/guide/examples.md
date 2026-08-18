@@ -18,7 +18,7 @@ cargo run -p gpui-dashboard    # {winId}__page {"offset": 10}
 cargo run -p gpui-multi-window # {winId}__open {"title": "Notes"}
 ```
 
-Examples live in their own Cargo workspace (`examples/`), separate from the root one, so building or testing purview itself never compiles a GUI toolkit.
+Examples live in their own Cargo workspace (`examples/`), separate from the root one, so building or testing Purview itself never compiles a GUI toolkit.
 
 ## A checklist for your own integration
 

@@ -4,7 +4,7 @@
 
 ## 可操作性与模态链
 
-打开一个模态会改变 Agent 可以操作哪些窗口。purview 会重新计算 `operableWindowIds`，并**把被阻塞窗口的工具从 `tools/list` 中移除**：这是"该窗口当前不可用"最明确的信号。
+打开一个模态会改变 Agent 可以操作哪些窗口。Purview 会重新计算 `operableWindowIds`，并**把被阻塞窗口的工具从 `tools/list` 中移除**：这是"该窗口当前不可用"最明确的信号。
 
 ```rust
 let confirm = win.open_modal("Confirm");   // window-modal: blocks its owner
@@ -24,7 +24,7 @@ confirm.close();                           // operability is restored
 
 ## 乐观并发
 
-每个窗口都带有一个 `version`。工具调用可以携带 `expectedVersion`；一旦不再匹配，purview 会**在你的处理器运行之前**用 `stale_state`（连同当前版本号）拒绝该调用。两个 Agent 不可能悄无声息地互相覆盖，而这一切你不用写任何代码。
+每个窗口都带有一个 `version`。工具调用可以携带 `expectedVersion`；一旦不再匹配，Purview 会**在你的处理器运行之前**用 `stale_state`（连同当前版本号）拒绝该调用。两个 Agent 不可能悄无声息地互相覆盖，而这一切你不用写任何代码。
 
 ## 其他
 

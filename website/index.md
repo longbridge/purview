@@ -1,7 +1,7 @@
 ---
 layout: home
 hero:
-  name: purview
+  name: Purview
   text: Expose your GUI to AI agents
   tagline: A multi-window desktop app, readable and operable over MCP — while your users keep clicking buttons, in sync, on the same projection.
   actions:
@@ -22,5 +22,5 @@ features:
   - title: One projection, two drivers
     details: Human input and agent actions take the same path through your code, so they cannot drift apart.
   - title: No toolkit in the core
-    details: purview links no GUI library. It reaches your main thread through a single closure you register once — gpui, Slint, GTK, egui.
+    details: Purview links no GUI library. It reaches your main thread through a single closure you register once — gpui, Slint, GTK, egui.
 ---

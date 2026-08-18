@@ -4,7 +4,7 @@
 
 ## 可操作性與模態鏈
 
-開啟模態會改變 Agent 可以操作哪些視窗。purview 會重新計算 `operableWindowIds`，並**把被阻擋視窗的工具從 `tools/list` 中移除**：這是表達「某個視窗目前不可用」最清楚的訊號。
+開啟模態會改變 Agent 可以操作哪些視窗。Purview 會重新計算 `operableWindowIds`，並**把被阻擋視窗的工具從 `tools/list` 中移除**：這是表達「某個視窗目前不可用」最清楚的訊號。
 
 ```rust
 let confirm = win.open_modal("Confirm");   // window-modal: blocks its owner
@@ -24,7 +24,7 @@ confirm.close();                           // operability is restored
 
 ## 樂觀並行
 
-每個視窗都帶有一個 `version`。工具呼叫可以附上 `expectedVersion`；一旦它已不再相符，purview 就會**在你的處理器執行之前**以 `stale_state`（附帶當前版本）拒絕該次呼叫。兩個 Agent 不可能默默互相覆寫，而你什麼都不必寫就能得到這項保障。
+每個視窗都帶有一個 `version`。工具呼叫可以附上 `expectedVersion`；一旦它已不再相符，Purview 就會**在你的處理器執行之前**以 `stale_state`（附帶當前版本）拒絕該次呼叫。兩個 Agent 不可能默默互相覆寫，而你什麼都不必寫就能得到這項保障。
 
 ## 其餘部分
 

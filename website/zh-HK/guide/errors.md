@@ -37,4 +37,4 @@ if !problems.is_empty() {
 
 ## 你很少需要自己建構 `stale_state`
 
-purview 會在你的處理器執行之前自行檢查 `expectedVersion`——參見[免費獲得的協定行為](./protocol-behaviour)。這個建構函式的存在，是為了少數情況：你自己的業務邏輯偵測到投影無法察覺的衝突。
+Purview 會在你的處理器執行之前自行檢查 `expectedVersion`——參見[免費獲得的協定行為](./protocol-behaviour)。這個建構函式的存在，是為了少數情況：你自己的業務邏輯偵測到投影無法察覺的衝突。
