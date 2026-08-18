@@ -6,50 +6,103 @@ They integrate via [`purview-gpui`](../purview-gpui), which hides the bridge
 glue: `Bridge::install_http` wires the channel, poster, background MCP server,
 main-thread drain loop, and keep-alive in one call.
 
-| Example | Demonstrates |
-| --- | --- |
-| [`gpui/counter`](gpui/counter) | The smallest end-to-end integration |
-| [`gpui/todo`](gpui/todo) | Collections, parameterized tools, validation, dynamic availability |
+Each serves MCP over Streamable HTTP on its own port, so several can run at once.
+Point an MCP client at the endpoint, read `app://windows`, then call the tools —
+every window's actions are exposed as `{winId}__{action}`.
+
+| Example | Port | Demonstrates |
+| --- | --- | --- |
+| [`gpui/counter`](gpui/counter) | 8931 | The smallest end-to-end integration |
+| [`gpui/todo`](gpui/todo) | 8932 | Collections, parameterized tools, validation, dynamic availability |
+| [`gpui/form`](gpui/form) | 8933 | Modal chains collapsing the operable set, redaction |
+| [`gpui/dashboard`](gpui/dashboard) | 8934 | Self-updating state, truncation, `async` handlers |
+| [`gpui/multi-window`](gpui/multi-window) | 8935 | Windows created at runtime, each with its own tools |
 
 ## `gpui/counter`
 
-A counter window a human drives with buttons and an agent drives over MCP — both
-stay in sync through the same purview projection.
+A counter a human drives with buttons and an agent drives over MCP — both stay in
+sync through the same projection.
 
 - One-call setup with `Bridge::install_http`, returning a `purview::AppHandle<App>`.
-- A `fields` block mirroring the count, updated through a single `bump()` that
-  both the button listener and the agent action go through.
-- `on_entity` handlers driving the real gpui `Entity` on the main thread, exactly
-  like a button click.
+- A `fields` block updated through a single `bump()` that both the button
+  listener and the agent action go through.
+- `on_entity` handlers driving the real gpui `Entity` on the main thread.
 
 ```sh
-cargo run -p gpui-counter    # serves MCP at http://127.0.0.1:8931
+cargo run -p gpui-counter
 ```
-
-Point an MCP client at that endpoint, read `app://windows`, then call
-`{winId}__increment` / `{winId}__decrement`. The window updates live, and button
-clicks show up in the next snapshot the same way.
 
 ## `gpui/todo`
 
-A todo list — what a real app needs beyond the minimal case.
+What a real app needs beyond the minimal case.
 
 - A **`table` block** mirroring a collection, rebuilt through one `sync()` so the
   projection can never drift from the real state.
 - **Parameterized tools**: `.params::<T>()` turns a `JsonSchema` type into the
   tool's `inputSchema`, `.returns::<R>()` into its `outputSchema`, and
   `on_entity_with` hands the deserialized value to the handler.
-- **Field-level validation** with `ActionError::field`, which the agent receives
-  as a structured error instead of a string.
-- **Dynamic availability**: `clear_done` is hidden from `tools/list` until
-  something is actually done, so the agent only sees tools it can use.
+- **Field-level validation** with `ActionError::field`.
+- **Dynamic availability**: `clear_done` stays out of `tools/list` until
+  something is actually done.
 
 ```sh
-cargo run -p gpui-todo       # serves MCP at http://127.0.0.1:8932
+cargo run -p gpui-todo
+# {winId}__add {"text": "buy milk"} then {winId}__toggle {"index": 1}
 ```
 
-Try `{winId}__add {"text": "buy milk"}`, then `{winId}__toggle {"index": 1}`.
-Passing an out-of-range `index`, or an empty `text`, returns a field-level error.
+## `gpui/form`
+
+purview's most protocol-specific behaviour, made visible.
+
+- **Modal chains collapse the operable set.** Submitting opens a confirmation
+  modal, and the form's own tools *disappear from `tools/list`* until it is
+  dismissed — the bridge telling the agent "this window is blocked" in the only
+  way an agent reliably understands. Nothing implements this; the library derives
+  it from `open_app_modal`.
+- **Multi-field errors** via `ActionError::validation`, so an agent gets every
+  problem at once.
+- **Redaction**: `set_sensitive` keeps the account number mirrored but never
+  exposed in `app://windows`.
+
+```sh
+cargo run -p gpui-form
+# {winId}__submit → then confirm/cancel on the modal window
+```
+
+## `gpui/dashboard`
+
+The read side: data that changes on its own, with the projection following.
+
+- **A background timer** appending events, i.e. state that moves with no tool
+  call involved.
+- **`table_truncated`** — thousands of rows, one projected page plus
+  `offset`/`total`, which is how a large collection stays agent-readable.
+- **An `async` handler** (`|| async move { … }`) that runs on tokio and therefore
+  gets no `&mut App`; it captures a `PvUi` and hops back with
+  `ui.run(|app| …).await`.
+- `text` and `media` blocks.
+
+```sh
+cargo run -p gpui-dashboard
+# {winId}__page {"offset": 10}, {winId}__pause, {winId}__report
+```
+
+## `gpui/multi-window`
+
+The case purview is built for: many windows projected at once.
+
+- **Windows created at runtime**, each with its own blocks and tools, so the
+  agent's tool list grows and shrinks with the workspace.
+- **`cx.purview()`** (from `PurviewAppExt`) reaches the bridge inside a view, so
+  no `AppHandle` has to be threaded through constructors.
+- **Optimistic concurrency, for free**: tool calls may carry `expectedVersion`,
+  and purview rejects a stale one with `stale_state` *before* the handler runs.
+  There is no code for it in the example — that is the point.
+
+```sh
+cargo run -p gpui-multi-window
+# {winId}__open {"title": "Notes"} → the new window's tools appear in tools/list
+```
 
 ## Notes
 

@@ -3,4 +3,10 @@
 # never builds a GUI toolkit. Add new example crates to `members`.
 [workspace]
 resolver = "2"
-members = ["gpui/counter", "gpui/todo"]
+members = [
+    "gpui/counter",
+    "gpui/dashboard",
+    "gpui/form",
+    "gpui/multi-window",
+    "gpui/todo",
+]

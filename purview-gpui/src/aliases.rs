@@ -29,6 +29,9 @@ pub type PvBlock = purview::BlockHandle<App>;
 pub type PvAction = purview::ActionHandle<App>;
 /// [`purview::BlockRef`] over gpui's `App`.
 pub type PvBlockRef = purview::BlockRef<App>;
+/// [`purview::Ui`] over gpui's `App` — the main-thread proxy an `async` handler
+/// captures to hop back with `ui.run(|app| …).await`.
+pub type PvUi = purview::Ui<App>;
 
 // Non-generic purview types + the `on_ui` entry point — no name clash with
 // gpui, so `use purview_gpui::*` is safe alongside `use gpui::*`.
