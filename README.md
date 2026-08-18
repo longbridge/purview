@@ -4,10 +4,13 @@ Expose a multi-window desktop GUI to AI agents over MCP: an agent reads every
 window's structured state and operates the ones it is allowed to — while your
 users keep clicking buttons, in sync, on the same projection.
 
-Documentation: run `cd website && npm run dev`, or read the sources under
-[`website/`](website) — [guide](website/guide/index.md),
-[protocol specification](website/spec/index.md). Once GitHub Pages is enabled
-(Settings → Pages → Source: GitHub Actions) the site publishes automatically.
+**[Documentation](https://longbridge.github.io/purview/)** ·
+[Guide](https://longbridge.github.io/purview/guide/) ·
+[Protocol specification](https://longbridge.github.io/purview/spec/)
+
+The site publishes from [`website/`](website) once GitHub Pages is enabled
+(Settings → Pages → Source: GitHub Actions); until then, read the sources there
+or run `cd website && npm run dev`.
 
 ## Layout
 

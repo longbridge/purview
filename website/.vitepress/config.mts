@@ -101,8 +101,7 @@ const sidebarZhHK = [
   },
 ]
 
-// TODO: set this to the real repository once the remote is known; it drives the
-// GitHub social link and the per-page "edit this page" links.
+// Drives the GitHub social link and the per-page "edit this page" links.
 const REPO = 'https://github.com/longbridge/purview'
 
 export default defineConfig({
