@@ -6,11 +6,11 @@
 //!
 //! - a **`table` block** mirroring a collection (rebuilt through one
 //!   [`Todos::sync`], so the projection can never drift from the real state);
-//! - **parameterized actions** — `.params::<T>()` turns a `JsonSchema` type into
-//!   the tool's `inputSchema`, `.returns::<R>()` into its `outputSchema`, and
-//!   [`on_entity_with`] hands the deserialized value to the handler;
-//! - **field-level validation** via [`ActionError::field`], which the agent sees
-//!   as a structured error rather than a string;
+//! - **parameterized actions** — `.params::<T>()` turns a `JsonSchema` type
+//!   into the tool's `inputSchema`, `.returns::<R>()` into its `outputSchema`,
+//!   and [`on_entity_with`] hands the deserialized value to the handler;
+//! - **field-level validation** via [`ActionError::field`], which the agent
+//!   sees as a structured error rather than a string;
 //! - **dynamic availability** — [`PvAction::set_available`] hides `clear_done`
 //!   from `tools/list` when nothing is done, so the agent only ever sees tools
 //!   it can actually use.
@@ -130,15 +130,13 @@ impl Render for Todos {
                                 this.mutate(cx, |s| s.items[i].done = !s.items[i].done)
                             })),
                     )
-                    .child(
-                        Button::new(("remove", i))
-                            .label("x")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.mutate(cx, |s| {
-                                    s.items.remove(i);
-                                })
-                            })),
-                    )
+                    .child(Button::new(("remove", i)).label("x").on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            this.mutate(cx, |s| {
+                                s.items.remove(i);
+                            })
+                        },
+                    )))
             })
             .collect();
 

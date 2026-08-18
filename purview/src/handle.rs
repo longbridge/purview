@@ -24,8 +24,8 @@ use crate::{
         empty_object_schema, inject_expected_version, schema_object,
     },
     block::{Block, Field, Severity, to_value},
-    snapshot::WindowsSnapshot,
     notify::Broadcaster,
+    snapshot::WindowsSnapshot,
     state::{AppState, WindowState},
     ui::Ui,
 };

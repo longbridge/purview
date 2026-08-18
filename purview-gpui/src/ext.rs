@@ -13,7 +13,8 @@ pub trait PurviewAppExt {
     ///
     /// # Panics
     ///
-    /// Panics if no bridge was installed on this `App` (see [`Bridge`](crate::Bridge)).
+    /// Panics if no bridge was installed on this `App` (see
+    /// [`Bridge`](crate::Bridge)).
     fn purview(&self) -> AppHandle<App>;
 
     /// The installed bridge's [`AppHandle`], or `None` if none was installed.

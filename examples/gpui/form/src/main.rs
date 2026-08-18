@@ -5,8 +5,8 @@
 //! `operableWindowIds` and the form's own tools **disappear from `tools/list`**
 //! until the modal closes. That is the bridge telling the agent "this window is
 //! blocked right now" in the only way an agent reliably understands: the tools
-//! are simply not offered. Nothing here implements that — the library derives it
-//! from `open_app_modal`.
+//! are simply not offered. Nothing here implements that — the library derives
+//! it from `open_app_modal`.
 //!
 //! Also covered:
 //!
@@ -81,8 +81,9 @@ impl Form {
         }
     }
 
-    /// Every current validation problem, as `(field, message)` pairs — shared by
-    /// the notice block and by `submit`'s error path so they never disagree.
+    /// Every current validation problem, as `(field, message)` pairs — shared
+    /// by the notice block and by `submit`'s error path so they never
+    /// disagree.
     fn problems(&self) -> Vec<(&'static str, &'static str)> {
         let mut out = Vec::new();
         if self.recipient.trim().is_empty() {
@@ -125,20 +126,18 @@ impl Render for Form {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(Button::new("plus").label("+$10").on_click(cx.listener(
-                        |this, _, _, cx| this.mutate(cx, |s| s.amount += 10),
+                    .child(Button::new("plus").label("+$10").on_click(
+                        cx.listener(|this, _, _, cx| this.mutate(cx, |s| s.amount += 10)),
+                    ))
+                    .child(Button::new("fill").label("sample").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.mutate(cx, |s| {
+                                s.recipient = "Alice".into();
+                                s.account = "12345678".into();
+                                s.amount = 100;
+                            })
+                        },
                     )))
-                    .child(
-                        Button::new("fill")
-                            .label("sample")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.mutate(cx, |s| {
-                                    s.recipient = "Alice".into();
-                                    s.account = "12345678".into();
-                                    s.amount = 100;
-                                })
-                            })),
-                    )
                     .child(if blocked {
                         Button::new("close")
                             .primary()
@@ -152,14 +151,15 @@ impl Render for Form {
                                 })
                             }))
                     } else {
-                        Button::new("submit").primary().label("submit").on_click(
-                            cx.listener(|this, _, _, cx| {
+                        Button::new("submit")
+                            .primary()
+                            .label("submit")
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 if this.problems().is_empty() {
                                     let form = cx.entity();
                                     open_confirmation(&form, cx);
                                 }
-                            }),
-                        )
+                            }))
                     }),
             )
     }
@@ -266,15 +266,15 @@ fn main() {
 
             let win = papp.open("Transfer");
             win.set_summary("Fill in a transfer, then submit for confirmation");
-            let fields = win.blocks().fields([
-                ("Recipient", ""),
-                ("Amount", "$0"),
-                ("Account", ""),
-            ]);
+            let fields =
+                win.blocks()
+                    .fields([("Recipient", ""), ("Amount", "$0"), ("Account", "")]);
             // Redaction is a one-time declaration: from here on the value is
             // mirrored normally but never leaves in `app://windows`.
             fields.set_sensitive("Account", true);
-            let notice = win.blocks().notice(Severity::Error, "Recipient is required");
+            let notice = win
+                .blocks()
+                .notice(Severity::Error, "Recipient is required");
 
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(size(px(360.), px(260.)), cx)),

@@ -16,8 +16,9 @@
 //!   window goes away, keeping the two in step;
 //! - **Optimistic concurrency, for free**: every tool call may carry
 //!   `expectedVersion`, and purview rejects a stale one with `stale_state`
-//!   *before* the handler runs. There is no code for it here — that is the point.
-//!   Two agents editing the same document cannot silently clobber each other.
+//!   *before* the handler runs. There is no code for it here — that is the
+//!   point. Two agents editing the same document cannot silently clobber each
+//!   other.
 
 use gpui::*;
 use gpui_component::{
@@ -191,7 +192,9 @@ fn open_document(title: String, lib: &Entity<Library>, cx: &mut App) {
     });
 
     match opened {
-        Ok(_) => lib.update(cx, |l, cx| l.mutate(cx, |s| s.open.push(win.id().to_string()))),
+        Ok(_) => lib.update(cx, |l, cx| {
+            l.mutate(cx, |s| s.open.push(win.id().to_string()))
+        }),
         Err(_) => win.close(), // real window failed: retire the projection too
     }
 }

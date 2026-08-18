@@ -5,7 +5,8 @@ use gpui::App;
 
 /// [`purview::AppHandle`] over gpui's `App`.
 pub type PvApp = purview::AppHandle<App>;
-/// [`purview::Window`] over gpui's `App` (avoids the `gpui::Window` name clash).
+/// [`purview::Window`] over gpui's `App` (avoids the `gpui::Window` name
+/// clash).
 pub type PvWindow = purview::Window<App>;
 /// [`purview::Blocks`] over gpui's `App`.
 pub type PvBlocks<'a> = purview::Blocks<'a, App>;

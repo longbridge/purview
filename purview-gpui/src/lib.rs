@@ -19,17 +19,16 @@
 //! ```
 //!
 //! It also provides [`on_entity`] / [`on_entity_with`] (drive a gpui `Entity`
-//! from an action with no per-action boilerplate), a [`PurviewAppExt`] extension
-//! (`cx.purview()` to reach the [`AppHandle`](purview::AppHandle) from any
-//! view), and `Pv*` type aliases fixing `Cx = gpui::App`.
+//! from an action with no per-action boilerplate), a [`PurviewAppExt`]
+//! extension (`cx.purview()` to reach the [`AppHandle`](purview::AppHandle)
+//! from any view), and `Pv*` type aliases fixing `Cx = gpui::App`.
 //!
 //! # gpui version alignment
 //!
-//! This crate depends on `gpui = "0.2.2"`. A consumer that also uses
-//! `gpui-component` must keep it on a release that pins the *same* gpui, or two
-//! incompatible gpui copies land in the dependency graph and the `App` types
-//! will not unify (the errors are cryptic). Installing the bridge once per
-//! `App` is required.
+//! This crate depends on `gpui = "0.2.2"`. Every crate in the graph must agree
+//! on that version, or two incompatible gpui copies land in it and the `App`
+//! types will not unify (the errors are cryptic). Installing the bridge once
+//! per `App` is required.
 
 #![warn(missing_docs)]
 

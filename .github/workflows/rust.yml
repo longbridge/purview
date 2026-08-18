@@ -1,0 +1,114 @@
+# Build, test, lint and format-check the Rust code.
+#
+# There are two Cargo workspaces: the root one (purview + purview-gpui) and
+# examples/, which is deliberately separate so that building or testing purview
+# never compiles a GUI toolkit. Both are checked here.
+name: Rust
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/*.rs'
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - '.rustfmt.toml'
+      - '.github/workflows/rust.yml'
+  pull_request:
+    paths:
+      - '**/*.rs'
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - '.rustfmt.toml'
+      - '.github/workflows/rust.yml'
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # .rustfmt.toml uses options that are still nightly-only (wrap_comments,
+  # imports_granularity, group_imports, …). Stable rustfmt silently ignores
+  # them, so checking with stable would not verify the style actually in use.
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt
+
+      - name: Check formatting (workspace)
+        run: cargo +nightly fmt --all --check
+
+      - name: Check formatting (examples)
+        working-directory: examples
+        run: cargo +nightly fmt --all --check
+
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Includes the doctests, which exercise the examples in the crate docs.
+      - run: cargo test --workspace
+
+  # The examples link gpui, whose Linux build needs system libraries that gpui
+  # does not document. Rather than guess at an apt list that would break the
+  # required checks, this job is opt-in: run it from the Actions tab, and fill in
+  # the install step once the real dependency set is known. The examples' *format*
+  # is still enforced on every run, by the fmt job above.
+  examples:
+    name: Examples (manual)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: examples
+
+      # TODO: gpui's Linux system dependencies. Zed's own CI is the reference.
+      - name: Install gpui system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang libfontconfig-dev libwayland-dev \
+            libxkbcommon-x11-dev libvulkan-dev libasound2-dev
+
+      - name: Clippy
+        working-directory: examples
+        run: cargo clippy --workspace --all-targets -- -D warnings

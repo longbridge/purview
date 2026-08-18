@@ -1,9 +1,9 @@
 //! A live event log: data changes **on its own**, and the projection follows.
 //!
-//! counter and todo are agent-driven — the agent pushes, the UI reacts. This one
-//! is the read side: a gpui timer appends events on its own schedule, and every
-//! append updates the projection, so an agent polling `app://windows` always
-//! sees current state without asking for it.
+//! counter and todo are agent-driven — the agent pushes, the UI reacts. This
+//! one is the read side: a gpui timer appends events on its own schedule, and
+//! every append updates the projection, so an agent polling `app://windows`
+//! always sees current state without asking for it.
 //!
 //! What it covers:
 //!
@@ -13,9 +13,9 @@
 //!   exposes one page plus `offset`/`total`, which is how purview keeps a large
 //!   collection agent-readable (§9);
 //! - **An `async` handler** (`|| async move { … }`), which runs on tokio and so
-//!   receives **no** `&mut App`. To touch the UI it captures a
-//!   [`PvUi`] and hops back with `ui.run(|app| …).await` —
-//!   the escape hatch for handlers that must do real async work first;
+//!   receives **no** `&mut App`. To touch the UI it captures a [`PvUi`] and
+//!   hops back with `ui.run(|app| …).await` — the escape hatch for handlers
+//!   that must do real async work first;
 //! - **`text` and `media` blocks** for a summary line and a status badge.
 
 use std::{
@@ -78,8 +78,7 @@ impl Dashboard {
 
         self.table.clear_rows();
         for e in &self.events[start..end] {
-            self.table
-                .push_row([e.seq.to_string(), e.kind.to_string()]);
+            self.table.push_row([e.seq.to_string(), e.kind.to_string()]);
         }
         // A later push_row does not adjust `total`, so restate it here.
         self.table
@@ -127,7 +126,11 @@ impl Render for Dashboard {
             .child(format!(
                 "{} events{}",
                 self.events.len(),
-                if self.running { " — live" } else { " — paused" }
+                if self.running {
+                    " — live"
+                } else {
+                    " — paused"
+                }
             ))
             .children(rows)
             .child(
@@ -219,9 +222,7 @@ fn register_actions(win: &PvWindow, dash: &Entity<Dashboard>, ui: PvUi) {
                     })
                     .await;
 
-                Ok::<_, ActionError>(
-                    Outcome::message(format!("report #{nth}")).with(report),
-                )
+                Ok::<_, ActionError>(Outcome::message(format!("report #{nth}")).with(report))
             }
         });
 }
@@ -243,9 +244,9 @@ fn main() {
             let win = papp.open("Dashboard");
             win.set_summary("A live event feed with a paged table");
             let summary = win.blocks().text("starting up");
-            let table = win
-                .blocks()
-                .table_truncated(["Seq", "Kind"], Vec::<Vec<String>>::new(), 0, 0);
+            let table =
+                win.blocks()
+                    .table_truncated(["Seq", "Kind"], Vec::<Vec<String>>::new(), 0, 0);
             // A `media` block carries an image for the agent; a `data:` URL keeps
             // the example self-contained (1x1 transparent GIF).
             let badge = win.blocks().media(
@@ -277,9 +278,7 @@ fn main() {
                 let ticker = dash.clone();
                 cx.spawn(async move |cx| {
                     loop {
-                        cx.background_executor()
-                            .timer(Duration::from_secs(2))
-                            .await;
+                        cx.background_executor().timer(Duration::from_secs(2)).await;
                         let alive = ticker
                             .update(cx, |d, cx| {
                                 if d.running {

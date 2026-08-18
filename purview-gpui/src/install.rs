@@ -36,7 +36,8 @@ impl Bridge {
     }
 
     /// Serve MCP over Streamable HTTP on a background thread and return the
-    /// [`AppHandle`]. Wires channel + poster + build + spawn + drain + keep-alive.
+    /// [`AppHandle`]. Wires channel + poster + build + spawn + drain +
+    /// keep-alive.
     pub fn install_http(
         self,
         cx: &mut App,
@@ -45,7 +46,8 @@ impl Bridge {
         self.install(cx, move |bridge| bridge.spawn_http(addr))
     }
 
-    /// Serve MCP over stdio on a background thread and return the [`AppHandle`].
+    /// Serve MCP over stdio on a background thread and return the
+    /// [`AppHandle`].
     pub fn install_stdio(self, cx: &mut App) -> AppHandle<App> {
         self.install(cx, |bridge| bridge.spawn_stdio())
     }

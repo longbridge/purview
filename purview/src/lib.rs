@@ -158,16 +158,18 @@
 //! [`ActionBuilder::on`] takes one of these explicit forms:
 //!
 //! - [`on_ui`]`(|p| { … })` / [`on_ui`]`(|| { … })` — run on the main thread;
-//!   pure-UI logic that does not need the host context (with or without params).
+//!   pure-UI logic that does not need the host context (with or without
+//!   params).
 //! - [`on_ui`]`(|p, cx| { … })` / [`on_ui`]`(|cx| { … })` — run on the main
 //!   thread and receive the host context `&mut Cx` (e.g. gpui's `&mut App`) to
 //!   drive real widgets (with or without params).
 //! - `|p| async move { … }` / `|| async move { … }` — run on tokio for async
-//!   business logic; reach the UI thread inside with `app.ui().run(|cx| …).await`.
+//!   business logic; reach the UI thread inside with `app.ui().run(|cx|
+//!   …).await`.
 //!
 //! The parameter `p` is the tool's arguments, typed via
-//! [`ActionBuilder::params`] (defaulting to [`NoArgs`] when there are none); the
-//! parameterless forms fix it to [`NoArgs`].
+//! [`ActionBuilder::params`] (defaulting to [`NoArgs`] when there are none);
+//! the parameterless forms fix it to [`NoArgs`].
 //! Return `&str` / `String` / [`Outcome`] on success (e.g.
 //! `Outcome::message("done").with(result)`), or `Err(`[`ActionError`]`)` on
 //! failure (e.g. [`ActionError::field`] for a field-level validation error).

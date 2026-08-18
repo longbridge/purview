@@ -1,5 +1,5 @@
-//! Action handlers that drive a gpui [`Entity`] on the main thread, removing the
-//! per-action `entity.clone()` + `entity.update(app, …)` boilerplate.
+//! Action handlers that drive a gpui [`Entity`] on the main thread, removing
+//! the per-action `entity.clone()` + `entity.update(app, …)` boilerplate.
 
 use gpui::{App, Context, Entity};
 use purview::{ActionError, OnUi, Outcome, on_ui};

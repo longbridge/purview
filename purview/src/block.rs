@@ -95,8 +95,8 @@ where
 /// Bridge protocol §4.4 (`{"type":"text","id":...,"text":...}`). It cannot use
 /// serde's default external tagging without violating the protocol and breaking
 /// agent interop. This is the single documented exception to the
-/// the repo's `docs/code-style.md` "no tag=\"type\"" rule (that rule targets WASM binary
-/// size and does not apply to this server crate).
+/// the repo's `docs/code-style.md` "no tag=\"type\"" rule (that rule targets
+/// WASM binary size and does not apply to this server crate).
 #[derive(Debug, Clone, Serialize)]
 #[serde(
     tag = "type",
