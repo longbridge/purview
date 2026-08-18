@@ -4,87 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>MCP GUI Bridge Protocol · v1.0</title>
+<link rel="stylesheet" href="assets/docs.css">
 <style>
-  :root{
-    --bg:#f7f8fa; --panel:#ffffff; --ink:#1f2330; --muted:#6b7280; --faint:#9aa1ac;
-    --line:#e7e9ee; --line2:#eef0f4; --accent:#5b5bd6; --accent-soft:#ececfb;
-    --accent-ink:#4a45c9; --ok:#16a34a; --warn:#d97706; --err:#dc2626; --info:#2563eb;
-    --code-bg:#1e2030; --code-ink:#c8ccd8; --code-key:#8ab4ff; --code-str:#a6e3a1;
-    --code-num:#f9c74f; --code-kw:#f38ba8; --code-com:#6b7089; --code-punc:#7f8496;
-    --shadow:0 1px 2px rgba(20,23,40,.04),0 8px 24px rgba(20,23,40,.06);
-    --radius:14px; --mono:"JetBrains Mono","SF Mono",ui-monospace,Consolas,monospace;
-    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-  }
-  [data-theme="dark"]{
-    --bg:#0f1117; --panel:#161923; --ink:#e6e8ee; --muted:#9aa1ac; --faint:#6b7280;
-    --line:#242836; --line2:#1e222e; --accent:#8b8bf0; --accent-soft:#20213a;
-    --accent-ink:#a5a5f5; --code-bg:#0b0d14; --code-ink:#c8ccd8;
-    --shadow:0 1px 2px rgba(0,0,0,.3),0 12px 32px rgba(0,0,0,.4);
-  }
-  *{box-sizing:border-box}
-  html{scroll-behavior:smooth}
-  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);
-    font-size:15.5px;line-height:1.72;-webkit-font-smoothing:antialiased}
-  a{color:var(--accent-ink);text-decoration:none}
-  a:hover{text-decoration:underline}
-
-  /* layout */
-  .wrap{display:grid;grid-template-columns:280px minmax(0,1fr);gap:0;max-width:1240px;margin:0 auto}
-  nav.toc{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:28px 20px 60px;
-    border-right:1px solid var(--line)}
-  main{padding:56px 60px 120px;min-width:0}
-
-  /* toc */
-  .brand{font-weight:700;font-size:15px;letter-spacing:.2px;margin-bottom:2px}
-  .brand small{display:block;font-weight:500;color:var(--faint);font-size:12px;margin-top:3px}
-  .toc ol{list-style:none;margin:18px 0 0;padding:0;counter-reset:sec}
-  .toc li{margin:1px 0}
-  .toc a{display:block;padding:6px 12px;border-radius:8px;color:var(--muted);font-size:13.5px;
-    border-left:2px solid transparent;transition:.15s}
-  .toc a:hover{background:var(--accent-soft);color:var(--ink);text-decoration:none}
-  .toc a.active{background:var(--accent-soft);color:var(--accent-ink);font-weight:600;
-    border-left-color:var(--accent)}
-  .toc a.sub{padding-left:26px;font-size:12.5px}
-
-  .toc-sep{margin:16px 0 3px;padding:0 12px;font-size:11px;font-weight:700;color:var(--faint);
-    text-transform:uppercase;letter-spacing:.6px}
-  .theme-btn{margin-top:22px;display:inline-flex;align-items:center;gap:7px;cursor:pointer;
-    background:var(--panel);border:1px solid var(--line);color:var(--muted);
-    padding:7px 12px;border-radius:9px;font-size:12.5px;font-family:var(--sans)}
-  .theme-btn:hover{border-color:var(--accent);color:var(--accent-ink)}
-
-  /* hero */
-  .hero{margin-bottom:14px}
-  .hero h1{font-size:34px;line-height:1.15;margin:0 0 6px;letter-spacing:-.4px}
-  .hero .tag{color:var(--accent-ink);font-weight:600;font-size:13px;letter-spacing:.6px;
-    text-transform:uppercase;margin-bottom:14px}
-  .hero p.lede{font-size:16.5px;color:var(--muted);max-width:60ch;margin:14px 0 0}
-  .badges{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 6px}
-  .badge{font-size:12px;font-weight:600;padding:4px 11px;border-radius:20px;
-    background:var(--accent-soft);color:var(--accent-ink);border:1px solid transparent}
-  .badge.ghost{background:transparent;border-color:var(--line);color:var(--muted)}
-
-  section{scroll-margin-top:24px;padding:30px 0;border-top:1px solid var(--line2)}
-  section:first-of-type{border-top:none}
-  h2{font-size:23px;margin:0 0 4px;letter-spacing:-.2px;display:flex;align-items:baseline;gap:12px}
-  h2 .num{font-size:13px;font-weight:700;color:var(--accent);font-family:var(--mono);
-    background:var(--accent-soft);padding:3px 9px;border-radius:7px;flex:none}
-  h3{font-size:16.5px;margin:26px 0 8px;color:var(--ink)}
-  p{margin:12px 0}
-  ul,ol.body{margin:12px 0;padding-left:22px}
-  li{margin:5px 0}
-  strong{color:var(--ink);font-weight:650}
-  code:not(pre code){font-family:var(--mono);font-size:.86em;background:var(--accent-soft);
-    color:var(--accent-ink);padding:1.5px 6px;border-radius:6px}
-
-  /* callout */
-  .note{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);
-    border-radius:10px;padding:14px 18px;margin:16px 0;box-shadow:var(--shadow);font-size:14.5px}
-  .note.quote{border-left-color:var(--faint);color:var(--muted);font-style:normal}
-  .principle{display:grid;gap:10px;margin:16px 0}
-  .principle .p{background:var(--panel);border:1px solid var(--line);border-radius:11px;
-    padding:13px 16px;box-shadow:var(--shadow)}
-  .principle .p b{color:var(--accent-ink)}
+  /* Spec-only rules; shared design system lives in assets/docs.css */
+  .toc ol{counter-reset:sec}
+  thead th{position:sticky;top:0}
 
   /* keyword pills */
   .kw{font-family:var(--mono);font-size:.8em;font-weight:700;padding:1px 7px;border-radius:20px;
@@ -92,44 +16,8 @@
   .kw.must{background:rgba(220,38,38,.12);color:var(--err)}
   .kw.should{background:rgba(217,119,6,.14);color:var(--warn)}
   .kw.may{background:rgba(37,99,235,.12);color:var(--info)}
-
-  /* tables */
-  .twrap{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:12px;
-    box-shadow:var(--shadow)}
-  table{border-collapse:collapse;width:100%;font-size:14px}
-  th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line2);vertical-align:top}
-  thead th{background:var(--accent-soft);color:var(--accent-ink);font-weight:650;font-size:12.5px;
-    letter-spacing:.3px;position:sticky;top:0}
-  tbody tr:last-child td{border-bottom:none}
-  tbody tr:hover{background:var(--line2)}
-  td code,th code{background:transparent;color:var(--accent-ink);padding:0}
   .req{font-family:var(--mono);font-weight:700;text-align:center;font-size:13px}
   .req.y{color:var(--err)} .req.s{color:var(--warn)} .req.o{color:var(--muted)}
-
-  /* code */
-  .codeblock{margin:16px 0;border-radius:12px;overflow:hidden;box-shadow:var(--shadow);
-    border:1px solid rgba(0,0,0,.15)}
-  .codebar{background:#171927;padding:10px 16px;display:flex;align-items:center;gap:8px}
-  [data-theme="dark"] .codebar{background:#080a10}
-  .dot{width:11px;height:11px;border-radius:50%;background:#ff5f57;
-    box-shadow:19px 0 #febc2e,38px 0 #28c840}
-  .codebar .lang{margin-left:auto;color:#6b7089;font-family:var(--mono);font-size:11px;
-    letter-spacing:.5px;text-transform:uppercase}
-  pre{margin:0;background:var(--code-bg);color:var(--code-ink);font-family:var(--mono);
-    font-size:13px;line-height:1.7;padding:16px 18px;overflow-x:auto}
-  pre code{font-family:inherit;font-size:inherit;background:none;color:inherit;padding:0}
-  .tk-key{color:var(--code-key)} .tk-str{color:var(--code-str)} .tk-num{color:var(--code-num)}
-  .tk-kw{color:var(--code-kw)} .tk-com{color:var(--code-com)} .tk-punc{color:var(--code-punc)}
-
-  footer{margin-top:40px;padding-top:24px;border-top:1px solid var(--line2);color:var(--faint);
-    font-size:13px}
-
-  @media(max-width:960px){
-    .wrap{grid-template-columns:1fr}
-    nav.toc{display:none}
-    main{padding:40px 22px 90px}
-    .hero h1{font-size:27px}
-  }
 
   /* Appendix A sequence diagram */
   .svgwrap{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--panel);
@@ -163,6 +51,7 @@
 </style>
 </head>
 <body>
+<div class="theme-btn" id="themeBtn">◐ Theme</div>
 <div class="wrap">
 
 <nav class="toc" id="toc">
@@ -184,7 +73,11 @@
     <li><a href="#sa" class="sub">Appendix A · Full Example</a></li>
     <li><a href="#sb" class="sub">Appendix B · Type Reference</a></li>
   </ol>
-  <div class="theme-btn" id="themeBtn">◐ Toggle Theme</div>
+  <ol style="margin-top:14px">
+    <li class="toc-sep">Elsewhere</li>
+    <li><a href="index.html" class="sub">← Docs home</a></li>
+    <li><a href="guide.html" class="sub">Usage guide</a></li>
+  </ol>
 </nav>
 
 <main>
@@ -867,50 +760,6 @@ operable set = { A, D2, C }</code></pre></div>
 </main>
 </div>
 
-<script>
-// JSON syntax highlighting
-function highlightJSON(text){
-  const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  const lines = text.split('\n');
-  return lines.map(line=>{
-    let s = line, res='', re=/("(?:[^"\\]|\\.)*")(\s*:)?|(\/\/.*$)|\b(true|false|null)\b|(-?\d+(?:\.\d+)?)/g, m, last=0;
-    while((m=re.exec(s))){
-      res += esc(s.slice(last,m.index));
-      if(m[3]) res += '<span class="tk-com">'+esc(m[3])+'</span>';
-      else if(m[1]){
-        if(m[2]!==undefined && m[2]!=='') res += '<span class="tk-key">'+esc(m[1])+'</span>'+'<span class="tk-punc">'+esc(m[2])+'</span>';
-        else res += '<span class="tk-str">'+esc(m[1])+'</span>';
-      }
-      else if(m[4]) res += '<span class="tk-kw">'+esc(m[4])+'</span>';
-      else if(m[5]) res += '<span class="tk-num">'+esc(m[5])+'</span>';
-      last = re.lastIndex;
-    }
-    res += esc(s.slice(last));
-    return res;
-  }).join('\n');
-}
-document.querySelectorAll('code.language-json').forEach(el=>{
-  el.innerHTML = highlightJSON(el.textContent);
-});
-
-// Theme toggle
-const btn=document.getElementById('themeBtn'), root=document.documentElement;
-const saved=localStorage.getItem('mgb-theme'); if(saved) root.setAttribute('data-theme',saved);
-btn.addEventListener('click',()=>{
-  const t=root.getAttribute('data-theme')==='dark'?'light':'dark';
-  root.setAttribute('data-theme',t); localStorage.setItem('mgb-theme',t);
-});
-
-// TOC scroll highlighting
-const links=[...document.querySelectorAll('.toc a')];
-const map={}; links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
-const obs=new IntersectionObserver(es=>{
-  es.forEach(e=>{ if(e.isIntersecting){
-    links.forEach(l=>l.classList.remove('active'));
-    if(map[e.target.id]) map[e.target.id].classList.add('active');
-  }});
-},{rootMargin:'-10% 0px -80% 0px',threshold:0});
-document.querySelectorAll('section').forEach(s=>obs.observe(s));
-</script>
+<script src="assets/docs.js"></script>
 </body>
 </html>
