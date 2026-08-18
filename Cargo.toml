@@ -1,3 +1,11 @@
+[workspace]
+members = ["purview-gpui"]
+
+[workspace.dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+tokio = "1.53.1"
+
 [package]
 name = "purview"
 version = "0.1.0"
@@ -12,10 +20,10 @@ futures = "0.3.34"
 indexmap = "2.14.0"
 rmcp = { version = "3.1.2", features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }
 schemars = "1.2.2"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
+serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = "2.0.20"
-tokio = { version = "1.53.1", features = ["full"] }
+tokio = { workspace = true, features = ["full"] }
 tokio-util = "0.7.19"
 
 [dev-dependencies]

@@ -1,0 +1,11 @@
+[package]
+name = "purview-gpui"
+version = "0.1.0"
+edition = "2024"
+description = "gpui integration for purview: one-call MCP bridge setup, entity-driven action handlers, and Cx = App type aliases."
+
+[dependencies]
+purview = { path = ".." }
+gpui = "0.2.2"
+serde = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
