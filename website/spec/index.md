@@ -374,12 +374,6 @@ You are connected to a "multi-window desktop application" — read its UI and op
 **Large data**: a window's `state` holds only the overview; when you need complete/large data, call the corresponding tool of that window to fetch it (the result is in the returned `result`).
 :::
 
-The opening exchange:
-
-1. `initialize` — the Client reads `instructions`.
-2. `resources/read app://windows` — the Client obtains the windows plus the operability conclusion.
-3. `resources/subscribe app://windows` — the Client subscribes for subsequent changes.
-
 <div class="svgwrap">
 <svg viewBox="0 0 720 116" role="img" aria-label="Initial handshake flow">
   <defs>
@@ -401,12 +395,7 @@ The opening exchange:
 
 ### 8.2 Resynchronization after disconnection
 
-The `app://windows` snapshot is self-contained, so resynchronization does not require event replay — re-reading this single resource is enough to realign:
-
-1. **Reconnect** — recover from the disconnection.
-2. **Re-read** `app://windows`.
-3. **Resubscribe** to `app://windows`.
-4. **Compare `version`** — locate the windows that changed.
+The `app://windows` snapshot is self-contained, so resynchronization does not require event replay — re-reading this single resource is enough to realign.
 
 <div class="svgwrap">
 <svg viewBox="0 0 720 116" role="img" aria-label="Resynchronization-after-disconnection flow">
@@ -555,33 +544,6 @@ Just this one resource, this one wrapping (the `text` holds the complete JSON de
 ## Appendix A · Full example
 
 Scenario: windows A (Order Editor) and C (Report Details) are open and operable; after A submits, a confirmation modal D1 pops up.
-
-**1 · Read the state**
-
-```
-→ read  app://windows
-← { operableWindowIds, windows[…inlined content] }
-```
-
-**2 · Submit, which pops up a modal**
-
-```
-→ call  w-A__submit(expectedVersion=42)
-← { openedWindowIds: ["w-D1"], message }
-⇠ tools/list_changed          · w-A__* → w-D1__*
-⇠ app://windows updated       · operable → [w-D1, w-C]
-```
-
-**3 · Confirm on the modal, which closes it**
-
-```
-→ call  w-D1__confirm
-← D1 closed
-⇠ tools/list_changed          · restored
-⇠ app://windows updated       · operable → [w-A, w-C]
-```
-
-`→` request · `←` response · `⇠` notification (async broadcast).
 
 <div class="svgwrap">
 <svg viewBox="0 0 720 440" role="img" aria-label="Agent-Server interaction sequence">

@@ -374,12 +374,6 @@ Server 在 `initialize` 中返回的 `instructions` 是 Agent 理解本协议的
 **大数据**：窗口的 `state` 只保存概览；当你需要完整 / 大量数据时，调用该窗口的对应工具来获取（结果在返回的 `result` 中）。
 :::
 
-开场交互：
-
-1. `initialize` —— Client 读取 `instructions`。
-2. `resources/read app://windows` —— Client 获得窗口以及可操作性结论。
-3. `resources/subscribe app://windows` —— Client 订阅后续变化。
-
 <div class="svgwrap">
 <svg viewBox="0 0 720 116" role="img" aria-label="Initial handshake flow">
   <defs>
@@ -401,12 +395,7 @@ Server 在 `initialize` 中返回的 `instructions` 是 Agent 理解本协议的
 
 ### 8.2 断连后的重新同步
 
-`app://windows` 快照是自包含的，因此重新同步不需要事件重放 —— 重新读取这唯一一个资源就足以重新对齐：
-
-1. **重连** —— 从断连中恢复。
-2. **重新读取** `app://windows`。
-3. **重新订阅** `app://windows`。
-4. **比较 `version`** —— 定位发生变化的窗口。
+`app://windows` 快照是自包含的，因此重新同步不需要事件重放 —— 重新读取这唯一一个资源就足以重新对齐。
 
 <div class="svgwrap">
 <svg viewBox="0 0 720 116" role="img" aria-label="Resynchronization-after-disconnection flow">
@@ -555,33 +544,6 @@ Server 在 `initialize` 中返回的 `instructions` 是 Agent 理解本协议的
 ## 附录 A · 完整示例
 
 场景：窗口 A（Order Editor）与 C（Report Details）已打开且可操作；A 提交之后，弹出确认模态 D1。
-
-**1 · 读取状态**
-
-```
-→ read  app://windows
-← { operableWindowIds, windows[…inlined content] }
-```
-
-**2 · 提交，弹出一个模态**
-
-```
-→ call  w-A__submit(expectedVersion=42)
-← { openedWindowIds: ["w-D1"], message }
-⇠ tools/list_changed          · w-A__* → w-D1__*
-⇠ app://windows updated       · operable → [w-D1, w-C]
-```
-
-**3 · 在模态上确认，关闭它**
-
-```
-→ call  w-D1__confirm
-← D1 closed
-⇠ tools/list_changed          · restored
-⇠ app://windows updated       · operable → [w-A, w-C]
-```
-
-`→` 请求 · `←` 响应 · `⇠` 通知（异步广播）。
 
 <div class="svgwrap">
 <svg viewBox="0 0 720 440" role="img" aria-label="Agent-Server interaction sequence">

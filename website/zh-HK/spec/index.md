@@ -374,12 +374,6 @@ You are connected to a "multi-window desktop application" — read its UI and op
 **Large data**: a window's `state` holds only the overview; when you need complete/large data, call the corresponding tool of that window to fetch it (the result is in the returned `result`).
 :::
 
-開場的交換流程：
-
-1. `initialize` — Client 讀取 `instructions`。
-2. `resources/read app://windows` — Client 取得各視窗以及可操作性結論。
-3. `resources/subscribe app://windows` — Client 訂閱後續的變更。
-
 <div class="svgwrap">
 <svg viewBox="0 0 720 116" role="img" aria-label="Initial handshake flow">
   <defs>
@@ -401,12 +395,7 @@ You are connected to a "multi-window desktop application" — read its UI and op
 
 ### 8.2 斷線後的重新同步
 
-`app://windows` 快照是自我完備的，因此重新同步不需要事件重播 — 重新讀取這個唯一資源就足以重新對齊：
-
-1. **重新連線** — 從斷線中恢復。
-2. **重新讀取** `app://windows`。
-3. **重新訂閱** `app://windows`。
-4. **比較 `version`** — 定位發生變更的視窗。
+`app://windows` 快照是自我完備的，因此重新同步不需要事件重播 — 重新讀取這個唯一資源就足以重新對齊。
 
 <div class="svgwrap">
 <svg viewBox="0 0 720 116" role="img" aria-label="Resynchronization-after-disconnection flow">
@@ -555,33 +544,6 @@ You are connected to a "multi-window desktop application" — read its UI and op
 ## 附錄 A · 完整範例
 
 場景：視窗 A（訂單編輯器）與 C（報表詳情）已開啟且可操作；A 提交之後，彈出確認模態 D1。
-
-**1 · 讀取狀態**
-
-```
-→ read  app://windows
-← { operableWindowIds, windows[…inlined content] }
-```
-
-**2 · 提交，並彈出一個模態**
-
-```
-→ call  w-A__submit(expectedVersion=42)
-← { openedWindowIds: ["w-D1"], message }
-⇠ tools/list_changed          · w-A__* → w-D1__*
-⇠ app://windows updated       · operable → [w-D1, w-C]
-```
-
-**3 · 在模態上確認，並將它關閉**
-
-```
-→ call  w-D1__confirm
-← D1 closed
-⇠ tools/list_changed          · restored
-⇠ app://windows updated       · operable → [w-A, w-C]
-```
-
-`→` 請求 · `←` 回應 · `⇠` 通知（非同步廣播）。
 
 <div class="svgwrap">
 <svg viewBox="0 0 720 440" role="img" aria-label="Agent-Server interaction sequence">
