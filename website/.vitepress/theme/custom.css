@@ -1,0 +1,44 @@
+/* Diagram styling for the inline SVGs in the specification.
+   The diagrams were authored against these variable names, so map them onto
+   VitePress's own palette rather than rewriting every `fill`/`stroke`. */
+:root {
+  --accent: var(--vp-c-brand-1);
+  --accent-soft: var(--vp-c-brand-soft);
+  --accent-ink: var(--vp-c-brand-1);
+  --muted: var(--vp-c-text-2);
+  --faint: var(--vp-c-text-3);
+  --warn: var(--vp-c-warning-1);
+  --sans: var(--vp-font-family-base);
+  --mono: var(--vp-font-family-mono);
+}
+
+.svgwrap {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--vp-c-bg-soft);
+  margin: 20px 0;
+  overflow-x: auto;
+}
+.svgwrap svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 600px;
+}
+.svgwrap .msg {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+}
+.svgwrap .msg.req { fill: var(--vp-c-brand-1); }
+.svgwrap .msg.res { fill: var(--vp-c-text-2); }
+.svgwrap .msg.not { fill: var(--vp-c-warning-1); }
+.svgwrap .ln { fill: none; stroke-width: 1.4; }
+.svgwrap .ln.req { stroke: var(--vp-c-brand-1); }
+.svgwrap .ln.res { stroke: var(--vp-c-text-3); stroke-dasharray: 5 4; }
+.svgwrap .ln.not { stroke: var(--vp-c-warning-1); stroke-dasharray: 1.5 3; }
+.svgwrap .lg {
+  font-family: var(--vp-font-family-base);
+  font-size: 11px;
+  fill: var(--vp-c-text-2);
+}

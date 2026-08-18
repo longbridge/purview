@@ -380,6 +380,25 @@ You are connected to a "multi-window desktop application" — read its UI and op
 2. `resources/read app://windows` — Client 取得各視窗以及可操作性結論。
 3. `resources/subscribe app://windows` — Client 訂閱後續的變更。
 
+<div class="svgwrap">
+<svg viewBox="0 0 720 116" role="img" aria-label="Initial handshake flow">
+  <defs>
+    <marker id="hs" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="var(--accent)"/></marker>
+  </defs>
+  <rect x="30" y="22" width="200" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="130" y="49" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">① initialize</text>
+  <text x="130" y="68" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--sans)">read instructions</text>
+  <rect x="260" y="22" width="200" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="360" y="49" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">② read app://windows</text>
+  <text x="360" y="68" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--sans)">windows + operability conclusion</text>
+  <rect x="490" y="22" width="200" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="590" y="49" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">③ subscribe</text>
+  <text x="590" y="68" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--mono)">app://windows</text>
+  <line x1="230" y1="54" x2="260" y2="54" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#hs)"/>
+  <line x1="460" y1="54" x2="490" y2="54" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#hs)"/>
+</svg>
+</div>
+
 ### 8.2 斷線後的重新同步
 
 `app://windows` 快照是自我完備的，因此重新同步不需要事件重播 — 重新讀取這個唯一資源就足以重新對齊：
@@ -388,6 +407,29 @@ You are connected to a "multi-window desktop application" — read its UI and op
 2. **重新讀取** `app://windows`。
 3. **重新訂閱** `app://windows`。
 4. **比較 `version`** — 定位發生變更的視窗。
+
+<div class="svgwrap">
+<svg viewBox="0 0 720 116" role="img" aria-label="Resynchronization-after-disconnection flow">
+  <defs>
+    <marker id="rf" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="var(--accent)"/></marker>
+  </defs>
+  <rect x="8" y="22" width="150" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="83" y="49" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">① Reconnect</text>
+  <text x="83" y="68" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--sans)">recover from disconnection</text>
+  <rect x="192" y="22" width="150" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="267" y="49" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">② Re-read</text>
+  <text x="267" y="68" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--mono)">app://windows</text>
+  <rect x="376" y="22" width="150" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="451" y="49" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">③ Resubscribe</text>
+  <text x="451" y="68" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--mono)">app://windows</text>
+  <rect x="560" y="22" width="150" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="635" y="49" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">④ Compare version</text>
+  <text x="635" y="68" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--sans)">locate the changed windows</text>
+  <line x1="158" y1="54" x2="192" y2="54" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#rf)"/>
+  <line x1="342" y1="54" x2="376" y2="54" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#rf)"/>
+  <line x1="526" y1="54" x2="560" y2="54" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#rf)"/>
+</svg>
+</div>
 
 ### 8.3 通知的順序與原子性
 
@@ -540,6 +582,50 @@ You are connected to a "multi-window desktop application" — read its UI and op
 ```
 
 `→` 請求 · `←` 回應 · `⇠` 通知（非同步廣播）。
+
+<div class="svgwrap">
+<svg viewBox="0 0 720 440" role="img" aria-label="Agent-Server interaction sequence">
+  <defs>
+    <marker id="areq" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="var(--accent)"/></marker>
+    <marker id="ares" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="var(--muted)"/></marker>
+    <marker id="anot" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="var(--warn)"/></marker>
+  </defs>
+  <rect x="12" y="154" width="696" height="114" rx="8" fill="var(--accent-soft)" opacity="0.35"/>
+  <rect x="12" y="288" width="696" height="114" rx="8" fill="var(--accent-soft)" opacity="0.35"/>
+  <line x1="150" y1="48" x2="150" y2="404" stroke="var(--line)" stroke-dasharray="3 4"/>
+  <line x1="560" y1="48" x2="560" y2="404" stroke="var(--line)" stroke-dasharray="3 4"/>
+  <rect x="90" y="14" width="120" height="32" rx="8" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="150" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">Agent</text>
+  <rect x="500" y="14" width="120" height="32" rx="8" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="560" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-ink)" font-family="var(--sans)">Server · GUI</text>
+  <circle cx="26" cy="74" r="9" fill="var(--accent)"/><text x="26" y="77.5" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="var(--sans)">1</text>
+  <text x="355" y="72" text-anchor="middle" class="msg req">read  app://windows</text>
+  <line x1="150" y1="78" x2="560" y2="78" class="ln req" marker-end="url(#areq)"/>
+  <text x="355" y="98" text-anchor="middle" class="msg res">{ operableWindowIds, windows[…inlined content] }</text>
+  <line x1="560" y1="104" x2="150" y2="104" class="ln res" marker-end="url(#ares)"/>
+  <circle cx="26" cy="166" r="9" fill="var(--accent)"/><text x="26" y="169.5" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="var(--sans)">2</text>
+  <text x="355" y="164" text-anchor="middle" class="msg req">call  w-A__submit(expectedVersion=42)</text>
+  <line x1="150" y1="170" x2="560" y2="170" class="ln req" marker-end="url(#areq)"/>
+  <text x="355" y="190" text-anchor="middle" class="msg res">{ openedWindowIds:[w-D1], message }</text>
+  <line x1="560" y1="196" x2="150" y2="196" class="ln res" marker-end="url(#ares)"/>
+  <text x="355" y="216" text-anchor="middle" class="msg not">tools/list_changed · w-A__* → w-D1__*</text>
+  <line x1="560" y1="222" x2="150" y2="222" class="ln not" marker-end="url(#anot)"/>
+  <text x="355" y="242" text-anchor="middle" class="msg not">app://windows updated · operable→[w-D1,w-C]</text>
+  <line x1="560" y1="248" x2="150" y2="248" class="ln not" marker-end="url(#anot)"/>
+  <circle cx="26" cy="300" r="9" fill="var(--accent)"/><text x="26" y="303.5" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="var(--sans)">3</text>
+  <text x="355" y="298" text-anchor="middle" class="msg req">call  w-D1__confirm</text>
+  <line x1="150" y1="304" x2="560" y2="304" class="ln req" marker-end="url(#areq)"/>
+  <text x="355" y="324" text-anchor="middle" class="msg res">D1 closed</text>
+  <line x1="560" y1="330" x2="150" y2="330" class="ln res" marker-end="url(#ares)"/>
+  <text x="355" y="350" text-anchor="middle" class="msg not">tools/list_changed · restored</text>
+  <line x1="560" y1="356" x2="150" y2="356" class="ln not" marker-end="url(#anot)"/>
+  <text x="355" y="376" text-anchor="middle" class="msg not">app://windows updated · operable→[w-A,w-C]</text>
+  <line x1="560" y1="382" x2="150" y2="382" class="ln not" marker-end="url(#anot)"/>
+  <line x1="70" y1="422" x2="104" y2="422" class="ln req" marker-end="url(#areq)"/><text x="110" y="426" class="lg">Request</text>
+  <line x1="200" y1="422" x2="234" y2="422" class="ln res" marker-end="url(#ares)"/><text x="240" y="426" class="lg">Response</text>
+  <line x1="330" y1="422" x2="364" y2="422" class="ln not" marker-end="url(#anot)"/><text x="370" y="426" class="lg">Notification (async broadcast)</text>
+</svg>
+</div>
 
 ## 附錄 B · 型別參考
 
