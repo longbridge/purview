@@ -44,6 +44,11 @@ jobs:
 
       - run: npm ci
 
+      # Runs again inside `npm run build`; as its own step the failure reads as
+      # "links/locales" rather than a build error.
+      - name: Check config links and locale parity
+        run: npm run check
+
       - run: npm run build
 
       - uses: actions/configure-pages@v5

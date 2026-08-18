@@ -1,0 +1,44 @@
+# Validate the docs site on pull requests, so a broken sidebar link or a page
+# that exists in only one locale is caught before it reaches main. The deploy
+# workflow runs the same checks, but only after a push.
+name: Check website
+
+on:
+  pull_request:
+    paths:
+      - 'website/**'
+      - '.github/workflows/website-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - run: npm ci
+
+      # Config links and locale parity — things VitePress's own dead-link
+      # detection does not see, since it only scans Markdown content.
+      - name: Check config links and locale parity
+        run: npm run check
+
+      # Catches dead links inside the Markdown, plus any Vue/theme error.
+      - name: Build
+        run: npm run build
