@@ -109,7 +109,7 @@ const sidebarZhHK = [
 const REPO = 'https://github.com/longbridge/purview'
 
 export default defineConfig({
-  title: 'purview',
+  title: 'Purview',
   description:
     'Expose a multi-window desktop GUI to AI agents over MCP: read all windows, operate the operable ones.',
   // Set for GitHub Pages at https://<user>.github.io/purview/. Override with
