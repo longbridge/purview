@@ -67,6 +67,15 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # Same gpui libraries as the test job: --all-targets covers purview-gpui's
+      # test targets, and a future doctest or bench there would need to link.
+      - name: Install gpui system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang \
+            libfontconfig-dev libwayland-dev libasound2-dev libvulkan-dev \
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
   test:
@@ -79,17 +88,24 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # purview-gpui links gpui, so building its test binary needs gpui's
+      # X11/Wayland libraries. Clippy gets away without them because it never
+      # links — which is why it passed while this job failed.
+      - name: Install gpui system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang \
+            libfontconfig-dev libwayland-dev libasound2-dev libvulkan-dev \
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+
       # Includes the doctests, which exercise the examples in the crate docs.
       - run: cargo test --workspace
 
-  # The examples link gpui, whose Linux build needs system libraries that gpui
-  # does not document. Rather than guess at an apt list that would break the
-  # required checks, this job is opt-in: run it from the Actions tab, and fill in
-  # the install step once the real dependency set is known. The examples' *format*
-  # is still enforced on every run, by the fmt job above.
+  # Own job because the examples are a separate workspace and pull in the whole
+  # gpui tree, which is slow to build; keeping it apart lets the fast checks
+  # report first.
   examples:
-    name: Examples (manual)
-    if: github.event_name == 'workflow_dispatch'
+    name: Examples
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -102,12 +118,12 @@ jobs:
         with:
           workspaces: examples
 
-      # TODO: gpui's Linux system dependencies. Zed's own CI is the reference.
       - name: Install gpui system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake clang libfontconfig-dev libwayland-dev \
-            libxkbcommon-x11-dev libvulkan-dev libasound2-dev
+          sudo apt-get install -y cmake clang \
+            libfontconfig-dev libwayland-dev libasound2-dev libvulkan-dev \
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
 
       - name: Clippy
         working-directory: examples
