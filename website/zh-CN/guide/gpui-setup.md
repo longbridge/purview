@@ -44,7 +44,8 @@ fn main() {
     Application::new().run(|cx: &mut App| {
         let papp = Bridge::new()
             .instructions_append("A counter. Use increment/decrement.")
-            .install_http(cx, "127.0.0.1:8931");
+            .http()
+            .install(cx, "127.0.0.1:8931");
 
         // `papp` is a purview::AppHandle<App> — describe windows as usual.
         let win = papp.open("Counter");
@@ -53,12 +54,24 @@ fn main() {
 }
 ```
 
-| 方法 | 作用 |
+| `Bridge` 上的方法 | 作用 |
 | --- | --- |
 | `Bridge::new()` | 创建构建器 |
 | `.instructions_append(s)` | 与核心构建器的同名方法一致 |
-| `.install_http(cx, addr)` | 在后台线程上提供 Streamable HTTP 服务 |
 | `.install_stdio(cx)` | 在后台线程上提供 stdio 服务 |
+| `.http()` | 切换到 `HttpBridge`——HTTP 专属的一切都在那边 |
+
+| `HttpBridge` 上的方法 | 作用 |
+| --- | --- |
+| `.token(token)` | 要求请求携带 `Authorization: Bearer <token>`——参见[授权](./serving#授权) |
+| `.install(cx, addr)` | 先绑定，再在后台线程上提供服务；地址绑定失败会 **panic** |
+| `.try_install(cx, addr)` | 同上，但返回 `Result`——适合"宁可报告端口被占用也不要直接挂掉"的应用 |
+
+传入端口 `0`，操作系统会挑一个空闲端口；`cx.purview_addr()` 告诉你挑中了哪个。
+
+::: tip 为什么要拆开
+token 在 stdio 上毫无意义——根本没有头可以承载它——所以它不该长在 stdio 应用也要用的那个构建器上。核心 crate 在 `GuiBridge::http()` 处做了同样的切分。
+:::
 
 ## 它替你接好了什么
 
@@ -132,4 +145,12 @@ detail.set_summary("Opened on demand");
 
 // Non-panicking variant when a bridge may not be installed:
 if let Some(app) = cx.try_purview() { /* … */ }
+
+// The served address — the resolved port, when you asked for 0. `None` for
+// stdio, or if no bridge was installed.
+if let Some(addr) = cx.purview_addr() {
+    // Render it, or put "copy the connect command" behind a button.
+}
 ```
+
+拿到这个地址之后该怎么办，参见[客户端从哪里连进来](./serving#客户端从哪里连进来)。

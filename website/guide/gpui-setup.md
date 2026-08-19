@@ -44,7 +44,8 @@ fn main() {
     Application::new().run(|cx: &mut App| {
         let papp = Bridge::new()
             .instructions_append("A counter. Use increment/decrement.")
-            .install_http(cx, "127.0.0.1:8931");
+            .http()
+            .install(cx, "127.0.0.1:8931");
 
         // `papp` is a purview::AppHandle<App> — describe windows as usual.
         let win = papp.open("Counter");
@@ -53,12 +54,24 @@ fn main() {
 }
 ```
 
-| Method | Does |
+| On `Bridge` | Does |
 | --- | --- |
 | `Bridge::new()` | Starts the builder |
 | `.instructions_append(s)` | Same as the core builder's |
-| `.install_http(cx, addr)` | Serves Streamable HTTP on a background thread |
 | `.install_stdio(cx)` | Serves stdio on a background thread |
+| `.http()` | Switches to `HttpBridge` — everything HTTP-only lives there |
+
+| On `HttpBridge` | Does |
+| --- | --- |
+| `.token(token)` | Requires `Authorization: Bearer <token>` — see [Authorization](./serving#authorization) |
+| `.install(cx, addr)` | Binds, then serves on a background thread; **panics** if the address cannot be bound |
+| `.try_install(cx, addr)` | The same, returning `Result` — for an app that would rather report a taken port than die |
+
+Pass port `0` and the OS picks a free one; `cx.purview_addr()` reports which.
+
+::: tip Why the split
+A token is meaningless over stdio — there is no header to carry it — so it does not sit on a builder a stdio app also uses. The core crate splits the same way, at `GuiBridge::http()`.
+:::
 
 ## What it wires for you
 
@@ -132,4 +145,12 @@ detail.set_summary("Opened on demand");
 
 // Non-panicking variant when a bridge may not be installed:
 if let Some(app) = cx.try_purview() { /* … */ }
+
+// The served address — the resolved port, when you asked for 0. `None` for
+// stdio, or if no bridge was installed.
+if let Some(addr) = cx.purview_addr() {
+    // Render it, or put "copy the connect command" behind a button.
+}
 ```
+
+See [Where the client connects](./serving#where-the-client-connects) for what to do with that address.

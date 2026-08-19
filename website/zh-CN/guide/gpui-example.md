@@ -52,7 +52,8 @@ fn main() {
 
             let papp = Bridge::new()
                 .instructions_append("A counter. Use increment/decrement.")
-                .install_http(cx, "127.0.0.1:8931");
+                .http()
+                .install(cx, "127.0.0.1:8931");
 
             let win = papp.open("Counter");
             win.set_summary("A counter you can drive from the UI or an agent");
