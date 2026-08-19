@@ -26,9 +26,14 @@ pub trait PurviewAppExt {
     /// when the requested one was `0`.
     ///
     /// `None` if no bridge was installed, or if it serves over stdio (which has
-    /// no address). This is what to render in the UI, put behind a "copy the
-    /// connection command" button, or write wherever the client will look for
-    /// it.
+    /// no address). Use it to reach the address from a view or a handler, long
+    /// after setup — to render it, or to put "copy the connect command" behind
+    /// a button.
+    ///
+    /// The `Option` is honest here in a way it would not be at the setup site:
+    /// an `App` may carry either transport, so this caller genuinely cannot
+    /// know. Where the transport *is* known the address comes without one,
+    /// from [`BoundBridge::local_addr`](crate::BoundBridge::local_addr).
     fn purview_addr(&self) -> Option<SocketAddr>;
 }
 

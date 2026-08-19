@@ -240,7 +240,9 @@ fn main() {
                      the window, pause to stop the feed, report for an async summary.",
                 )
                 .http()
-                .install(cx, "127.0.0.1:8934");
+                .bind("127.0.0.1:8934")
+                .expect("bind the MCP port")
+                .install(cx);
 
             let win = papp.open("Dashboard");
             win.set_summary("A live event feed with a paged table");

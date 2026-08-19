@@ -63,7 +63,7 @@ stdio requires the *client* to spawn your process and own its stdin/stdout. But 
 The address is **yours to choose, not something the GUI has to reveal**. A fixed port is a constant you can document once, the way `9222` is Chrome's remote-debugging port:
 
 ```rust
-Bridge::new().http().install(cx, "127.0.0.1:8931")
+Bridge::new().http().bind("127.0.0.1:8931")?.install(cx)
 ```
 
 The MCP endpoint is served at **every** path, so any URL on that port works. Connecting is then a line your users copy once — Claude Code, for example, takes an HTTP endpoint (`claude mcp add --transport http myapp http://127.0.0.1:8931/mcp`); check your client's docs for its own form.
@@ -73,7 +73,7 @@ Fixed ports do collide — with another app, or with a second copy of yours. Por
 | Getting the address to the client | How |
 | --- | --- |
 | A fixed port | Document it. Nothing to display, nothing to copy. |
-| Show it | `BoundHttp::local_addr()`, or `cx.purview_addr()` in gpui — rendered in the UI or behind a **"copy the connect command"** button. |
+| Show it | `BoundHttp::local_addr()` — `BoundBridge::local_addr()` in gpui, or `cx.purview_addr()` from a view later on. Render it, or put a **"copy the connect command"** button behind it. |
 | Write it out | At startup drop `{ "url": … }` in a known file and delete it on exit; the client — or a small stdio↔HTTP proxy the client spawns — reads it. This is what lets a user's config stay valid across restarts on random ports. |
 
 ::: tip A button beats a label

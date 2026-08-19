@@ -45,7 +45,9 @@ fn main() {
         let papp = Bridge::new()
             .instructions_append("A counter. Use increment/decrement.")
             .http()
-            .install(cx, "127.0.0.1:8931");
+            .bind("127.0.0.1:8931")
+            .expect("bind the MCP port")
+            .install(cx);
 
         // `papp` is a purview::AppHandle<App> — describe windows as usual.
         let win = papp.open("Counter");
@@ -64,14 +66,21 @@ fn main() {
 | `HttpBridge` 上的方法 | 作用 |
 | --- | --- |
 | `.token(token)` | 要求请求携带 `Authorization: Bearer <token>`——参见[授权](./serving#授权) |
-| `.install(cx, addr)` | 先绑定，再在后台线程上提供服务；地址绑定失败会 **panic** |
-| `.try_install(cx, addr)` | 同上，但返回 `Result`——适合"宁可报告端口被占用也不要直接挂掉"的应用 |
+| `.bind(addr)` | 构建并绑定，返回 `Result<BoundBridge>`。整个初始化过程中唯一会失败的一步 |
 
-传入端口 `0`，操作系统会挑一个空闲端口；`cx.purview_addr()` 告诉你挑中了哪个。
+| `BoundBridge` 上的方法 | 作用 |
+| --- | --- |
+| `.local_addr()` | 已绑定的地址——是 `SocketAddr` 而非 `Option`。传入端口 `0` 时，这就是你得知操作系统挑了哪个端口的途径 |
+| `.install(cx)` | 在后台线程上提供服务并返回 `AppHandle`。不可能失败 |
+| `.app()` | 服务器**启动之前**的 `AppHandle`，用于想先声明窗口的场合 |
 
-::: tip 为什么要拆开
-token 在 stdio 上毫无意义——根本没有头可以承载它——所以它不该长在 stdio 应用也要用的那个构建器上。核心 crate 在 `GuiBridge::http()` 处做了同样的切分。
+::: tip 为什么要分两步
+`bind` 单独一步，是为了让 `local_addr()` 在任何东西开始服务之前就已经存在——这正是端口 `0` 可用的前提。它同时把唯一的失败点收拢到一处，所以 `install` 既不返回 `Result`，也不需要一个 panic 版的孪生方法。
+
+同样的道理把 `token` 放在 `HttpBridge` 而不是 `Bridge` 上：它在 stdio 上毫无意义，因为根本没有头可以承载它。核心 crate 在 `GuiBridge::http()` 处做了完全一致的切分。
 :::
+
+通过 `.app()` 先声明窗口、随后再 install，意味着任何客户端能读到投影时它都已经是完整的。`install` 返回的是同一个句柄，所以除非你要这个先后顺序，`.app()` 可以不用。
 
 ## 它替你接好了什么
 
@@ -146,11 +155,13 @@ detail.set_summary("Opened on demand");
 // Non-panicking variant when a bridge may not be installed:
 if let Some(app) = cx.try_purview() { /* … */ }
 
-// The served address — the resolved port, when you asked for 0. `None` for
-// stdio, or if no bridge was installed.
+// The served address, from anywhere. `None` for stdio, or if no bridge was
+// installed.
 if let Some(addr) = cx.purview_addr() {
     // Render it, or put "copy the connect command" behind a button.
 }
 ```
+
+`purview_addr` 返回 `Option`，是因为从这里看传输方式确实是未知的——而在初始化现场你已经知道了，所以那边该用不带 `Option` 的 `BoundBridge::local_addr()`。
 
 拿到这个地址之后该怎么办，参见[客户端从哪里连进来](./serving#客户端从哪里连进来)。

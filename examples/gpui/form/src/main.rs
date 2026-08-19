@@ -263,7 +263,9 @@ fn main() {
                      tools are not offered — call confirm or cancel on the modal window.",
                 )
                 .http()
-                .install(cx, "127.0.0.1:8933");
+                .bind("127.0.0.1:8933")
+                .expect("bind the MCP port")
+                .install(cx);
 
             let win = papp.open("Transfer");
             win.set_summary("Fill in a transfer, then submit for confirmation");

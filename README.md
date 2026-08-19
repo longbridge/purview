@@ -30,7 +30,9 @@ or run `cd website && npm run dev`.
 let papp = Bridge::new()
     .instructions_append("A counter. Use increment/decrement.")
     .http()
-    .install(cx, "127.0.0.1:8931");
+    .bind("127.0.0.1:8931")
+    .expect("bind the MCP port")
+    .install(cx);
 
 let win = papp.open("Counter");
 let field = win.blocks().fields([("Count", 0)]);

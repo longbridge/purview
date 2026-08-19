@@ -2,8 +2,8 @@
 //! human can drive with buttons and an AI agent can drive over MCP — both stay
 //! in sync through the same purview projection.
 //!
-//! `purview-gpui` hides the bridge glue: [`Bridge::http`] then `install` wires
-//! the channel, poster, background MCP server, main-thread drain loop, and
+//! `purview-gpui` hides the bridge glue: [`Bridge::http`], `bind` and `install`
+//! wire the channel, poster, background MCP server, main-thread drain loop, and
 //! keep-alive in one chain; [`on_entity`] turns a gpui `Entity` into an action
 //! handler that runs on the main thread exactly like a button click.
 
@@ -86,10 +86,17 @@ fn main() {
             // background HTTP server + main-thread drain loop + keep-alive (the
             // server stops when the App tears down). Returns a purview AppHandle.
             // `http()` is where HTTP-only settings live — a bearer token, say.
-            let papp = Bridge::new()
+            //
+            // Binding is its own step because that is where the address becomes
+            // knowable: pass port 0 and the OS picks one, and `local_addr()` is
+            // then what to print, show in the UI, or hand to a client.
+            let bound = Bridge::new()
                 .instructions_append("A single-window counter. Use increment/decrement.")
                 .http()
-                .install(cx, "127.0.0.1:8931");
+                .bind("127.0.0.1:8931")
+                .expect("bind the MCP port");
+            println!("MCP endpoint: http://{}", bound.local_addr());
+            let papp = bound.install(cx);
 
             // Read side: describe the window and its mirrored content up front.
             let win = papp.open("Counter");

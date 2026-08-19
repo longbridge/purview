@@ -233,7 +233,9 @@ fn main() {
                      open document and which windows are operable.",
                 )
                 .http()
-                .install(cx, "127.0.0.1:8935");
+                .bind("127.0.0.1:8935")
+                .expect("bind the MCP port")
+                .install(cx);
 
             let win = papp.open("Library");
             win.set_summary("Open documents; each gets its own projected window");

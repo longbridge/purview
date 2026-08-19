@@ -1,11 +1,15 @@
-//! One-call bridge setup: [`Bridge`] wires the `Send` channel, poster, build,
-//! background server, main-thread drain loop, and keep-alive, returning a
-//! ready [`AppHandle`].
+//! Bridge setup: [`Bridge`] wires the `Send` channel, poster, build, background
+//! server, main-thread drain loop, and keep-alive, returning a ready
+//! [`AppHandle`].
 
 use std::net::{SocketAddr, ToSocketAddrs};
 
 use gpui::{App, Global};
-use purview::{AppHandle, GuiBridge, RunningBridge, ServeError};
+use purview::{AppHandle, BoundHttp, GuiBridge, RunningBridge, ServeError};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+
+/// A closure posted from the MCP thread, to run on gpui's main thread.
+type Posted = Box<dyn FnOnce(&mut App) + Send>;
 
 /// Builder that installs a purview bridge onto a live gpui [`App`].
 ///
@@ -15,9 +19,10 @@ use purview::{AppHandle, GuiBridge, RunningBridge, ServeError};
 /// lifetime are all handled internally (the server stops when the `App` tears
 /// down).
 ///
-/// Pick a transport by calling [`http`](Self::http) or
-/// [`install_stdio`](Self::install_stdio); anything HTTP-specific lives on
-/// [`HttpBridge`], so a stdio app never sees it.
+/// Pick a transport with [`http`](Self::http) or
+/// [`install_stdio`](Self::install_stdio). The two shapes differ because HTTP
+/// has an address to report and a bind that can fail, and stdio has neither —
+/// the same split the core crate makes.
 #[derive(Default)]
 pub struct Bridge {
     instructions: Option<String>,
@@ -40,14 +45,16 @@ impl Bridge {
         self
     }
 
-    /// Switch to the Streamable HTTP builder — the door to a token, the served
-    /// address, and whatever else only HTTP has.
+    /// Switch to the Streamable HTTP builder — the door to a token and to the
+    /// served address.
     ///
     /// ```ignore
     /// let papp = Bridge::new()
     ///     .instructions_append("A single-window counter.")
     ///     .http()
-    ///     .install(cx, "127.0.0.1:8931");
+    ///     .bind("127.0.0.1:8931")
+    ///     .expect("bind the MCP port")
+    ///     .install(cx);
     /// ```
     pub fn http(self) -> HttpBridge {
         HttpBridge {
@@ -58,19 +65,19 @@ impl Bridge {
 
     /// Serve MCP over stdio on a background thread and return the
     /// [`AppHandle`].
+    ///
+    /// One call, unlike the HTTP path: there is no address to hand back, and
+    /// nothing here that can fail.
     pub fn install_stdio(self, cx: &mut App) -> AppHandle<App> {
-        install(cx, self.instructions, |bridge| {
-            Ok((bridge.spawn_stdio(), None))
-        })
-        .expect("spawn_stdio cannot fail")
+        let (bridge, app, rx) = build(self.instructions);
+        install(cx, app, bridge.spawn_stdio(), None, rx)
     }
 }
 
 /// The Streamable HTTP half of [`Bridge`], from [`Bridge::http`].
 ///
 /// It exists so that HTTP-only settings do not sit on a builder a stdio app
-/// also uses: a token is meaningless without a header to carry it, and an
-/// address is meaningless without a port.
+/// also uses: a token is meaningless without a header to carry it.
 pub struct HttpBridge {
     instructions: Option<String>,
     token: Option<String>,
@@ -87,72 +94,96 @@ impl HttpBridge {
         self
     }
 
-    /// Bind, serve on a background thread, and return the [`AppHandle`]. Wires
-    /// channel + poster + build + spawn + drain + keep-alive.
+    /// Build the bridge and bind the listener, without installing anything on
+    /// the `App` yet.
     ///
-    /// Pass port `0` to let the OS pick a free one, then read it back with
-    /// [`PurviewAppExt::purview_addr`](crate::PurviewAppExt::purview_addr) —
-    /// that is what to show the user or write out for the client.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the address cannot be bound (typically: the port is already in
-    /// use). Use [`try_install`](Self::try_install) to handle that yourself —
-    /// an app on a fixed port usually wants to, since the alternative is
-    /// starting up with no bridge at all.
-    pub fn install(self, cx: &mut App, addr: impl ToSocketAddrs) -> AppHandle<App> {
-        self.try_install(cx, addr)
-            .unwrap_or_else(|e| panic!("purview-gpui: could not serve MCP over HTTP: {e}"))
-    }
-
-    /// [`install`](Self::install), reporting a bind failure instead of
-    /// panicking.
+    /// Binding is its own step so that [`BoundBridge::local_addr`] is readable
+    /// before the server runs — pass port `0`, let the OS choose, and you still
+    /// know what to tell a client. It also puts the one fallible part of setup
+    /// here, which leaves [`BoundBridge::install`] unable to fail.
     ///
     /// # Errors
     ///
-    /// Returns an error if the address cannot be bound.
-    pub fn try_install(
-        self,
-        cx: &mut App,
-        addr: impl ToSocketAddrs,
-    ) -> Result<AppHandle<App>, ServeError> {
-        let token = self.token;
-        install(cx, self.instructions, move |bridge| {
-            let mut http = bridge.http();
-            if let Some(token) = token {
-                http = http.token(token);
-            }
-            // Two steps rather than one: the address exists on `BoundHttp` and
-            // nowhere else, and keeping it is the whole point.
-            let bound = http.bind(addr)?;
-            let addr = bound.local_addr();
-            Ok((bound.spawn(), Some(addr)))
+    /// Returns an error if the address cannot be bound (typically: the port is
+    /// already in use).
+    pub fn bind(self, addr: impl ToSocketAddrs) -> Result<BoundBridge, ServeError> {
+        let (bridge, app, rx) = build(self.instructions);
+        let mut http = bridge.http();
+        if let Some(token) = self.token {
+            http = http.token(token);
+        }
+        let bound = http.bind(addr)?;
+        Ok(BoundBridge {
+            local_addr: bound.local_addr(),
+            app,
+            bound,
+            rx,
         })
     }
 }
 
-/// The shared plumbing behind every `install*`: build the bridge, hand it to
-/// `spawn`, and stash what comes back on the `App`.
+/// A bridge that is built and bound but not yet installed on an `App`, from
+/// [`HttpBridge::bind`].
 ///
-/// `spawn` picks the transport and returns the running server plus its address,
-/// which only an HTTP bridge has.
-fn install(
-    cx: &mut App,
+/// Holding this is what lets you learn the address, and declare your windows,
+/// before a single client can read anything.
+pub struct BoundBridge {
+    app: AppHandle<App>,
+    bound: BoundHttp<App>,
+    rx: UnboundedReceiver<Posted>,
+    local_addr: SocketAddr,
+}
+
+impl BoundBridge {
+    /// The address the server will listen on — the port the OS chose, when `0`
+    /// was asked for.
+    ///
+    /// This is what to render in the UI, put behind a "copy the connect
+    /// command" button, or write wherever a client will look for it. Unlike
+    /// [`PurviewAppExt::purview_addr`](crate::PurviewAppExt::purview_addr) it
+    /// is no `Option`: here the transport is known.
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local_addr
+    }
+
+    /// The [`AppHandle`], before the server starts.
+    ///
+    /// Declaring windows through this and *then* calling [`install`] means the
+    /// projection is complete before the first client can read it — the same
+    /// order the core crate's `build()` / `serve()` pair gives you. `install`
+    /// returns the same handle, so ignore this unless you want that ordering.
+    ///
+    /// [`install`]: Self::install
+    pub fn app(&self) -> AppHandle<App> {
+        self.app.clone()
+    }
+
+    /// Serve on a background thread, tie its lifetime to the `App`, and return
+    /// the [`AppHandle`].
+    ///
+    /// Infallible: the bind already happened.
+    pub fn install(self, cx: &mut App) -> AppHandle<App> {
+        let BoundBridge {
+            app,
+            bound,
+            rx,
+            local_addr,
+        } = self;
+        install(cx, app, bound.spawn(), Some(local_addr), rx)
+    }
+}
+
+/// Build the bridge, its [`AppHandle`], and the channel the poster writes to.
+///
+/// The poster (running on the background MCP thread) sends each
+/// `FnOnce(&mut App)` over that `Send` channel; [`install`] drains it on the
+/// main thread. `AsyncApp` is `!Send`, so a `Send` channel is the necessary
+/// bridge.
+fn build(
     instructions: Option<String>,
-    spawn: impl FnOnce(GuiBridge<App>) -> Result<(RunningBridge, Option<SocketAddr>), ServeError>,
-) -> Result<AppHandle<App>, ServeError> {
-    debug_assert!(
-        cx.try_global::<Installed>().is_none(),
-        "purview-gpui: install a bridge only once per App"
-    );
-
-    // The poster (running on the background MCP thread) sends each
-    // `FnOnce(&mut App)` over this `Send` channel; the drain loop below
-    // applies them on the main thread. `AsyncApp` is `!Send`, so a `Send`
-    // channel is the necessary bridge.
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Box<dyn FnOnce(&mut App) + Send>>();
-
-    let builder = GuiBridge::builder(move |task: Box<dyn FnOnce(&mut App) + Send>| {
+) -> (GuiBridge<App>, AppHandle<App>, UnboundedReceiver<Posted>) {
+    let (tx, rx) = unbounded_channel::<Posted>();
+    let builder = GuiBridge::builder(move |task: Posted| {
         let _ = tx.send(task);
     });
     let builder = match instructions {
@@ -160,10 +191,24 @@ fn install(
         None => builder,
     };
     let (bridge, app) = builder.build();
+    (bridge, app, rx)
+}
 
-    // Serve on a dedicated background thread; stash the handle in a gpui
-    // Global so it lives exactly as long as the `App` (drop = graceful stop).
-    let (running, addr) = spawn(bridge)?;
+/// Stash the running server on the `App` and start draining posted closures.
+fn install(
+    cx: &mut App,
+    app: AppHandle<App>,
+    running: RunningBridge,
+    addr: Option<SocketAddr>,
+    mut rx: UnboundedReceiver<Posted>,
+) -> AppHandle<App> {
+    debug_assert!(
+        cx.try_global::<Installed>().is_none(),
+        "purview-gpui: install a bridge only once per App"
+    );
+
+    // The handle lives in a gpui Global, so its lifetime is exactly the `App`'s
+    // (drop = graceful stop).
     cx.set_global(Installed {
         app: app.clone(),
         addr,
@@ -178,7 +223,7 @@ fn install(
     })
     .detach();
 
-    Ok(app)
+    app
 }
 
 /// gpui global holding the running server (keep-alive tied to the `App`) and

@@ -13,7 +13,9 @@
 //!     let app = Bridge::new()
 //!         .instructions_append("A single-window counter.")
 //!         .http()
-//!         .install(cx, "127.0.0.1:8931");
+//!         .bind("127.0.0.1:8931")
+//!         .expect("bind the MCP port")
+//!         .install(cx);
 //!     // `app` is a `purview::AppHandle<App>`; declare windows/actions as usual.
 //!     let _ = app;
 //! });
@@ -41,4 +43,4 @@ mod install;
 pub use aliases::*;
 pub use ext::PurviewAppExt;
 pub use handler::{on_entity, on_entity_with};
-pub use install::{Bridge, HttpBridge};
+pub use install::{BoundBridge, Bridge, HttpBridge};

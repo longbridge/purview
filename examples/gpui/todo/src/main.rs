@@ -241,7 +241,9 @@ fn main() {
                      add/toggle/remove/clear_done. Row numbers in the table are 1-based.",
                 )
                 .http()
-                .install(cx, "127.0.0.1:8932");
+                .bind("127.0.0.1:8932")
+                .expect("bind the MCP port")
+                .install(cx);
 
             let win = papp.open("Todos");
             win.set_summary("A todo list you can drive from the UI or an agent");

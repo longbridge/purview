@@ -45,7 +45,9 @@ fn main() {
         let papp = Bridge::new()
             .instructions_append("A counter. Use increment/decrement.")
             .http()
-            .install(cx, "127.0.0.1:8931");
+            .bind("127.0.0.1:8931")
+            .expect("bind the MCP port")
+            .install(cx);
 
         // `papp` is a purview::AppHandle<App> — describe windows as usual.
         let win = papp.open("Counter");
@@ -64,14 +66,21 @@ fn main() {
 | On `HttpBridge` | Does |
 | --- | --- |
 | `.token(token)` | Requires `Authorization: Bearer <token>` — see [Authorization](./serving#authorization) |
-| `.install(cx, addr)` | Binds, then serves on a background thread; **panics** if the address cannot be bound |
-| `.try_install(cx, addr)` | The same, returning `Result` — for an app that would rather report a taken port than die |
+| `.bind(addr)` | Builds and binds, returning `Result<BoundBridge>`. The one part of setup that can fail |
 
-Pass port `0` and the OS picks a free one; `cx.purview_addr()` reports which.
+| On `BoundBridge` | Does |
+| --- | --- |
+| `.local_addr()` | The address bound — a `SocketAddr`, not an `Option`. Pass port `0` and this is how you learn what the OS chose |
+| `.install(cx)` | Serves on a background thread and returns the `AppHandle`. Cannot fail |
+| `.app()` | The `AppHandle` *before* the server starts, if you want to declare windows first |
 
-::: tip Why the split
-A token is meaningless over stdio — there is no header to carry it — so it does not sit on a builder a stdio app also uses. The core crate splits the same way, at `GuiBridge::http()`.
+::: tip Why it is two steps
+`bind` is separate so that `local_addr()` exists before anything is serving — that is what makes port `0` usable. It also collects the only failure into one place, which is why `install` has no `Result` and no panicking twin.
+
+The same reasoning puts `token` on `HttpBridge` rather than on `Bridge`: it is meaningless over stdio, which has no header to carry it. The core crate splits identically, at `GuiBridge::http()`.
 :::
+
+Declaring windows through `.app()` and installing afterwards means the projection is complete before any client can read it. `install` returns the same handle, so skip `.app()` unless you want that ordering.
 
 ## What it wires for you
 
@@ -146,11 +155,12 @@ detail.set_summary("Opened on demand");
 // Non-panicking variant when a bridge may not be installed:
 if let Some(app) = cx.try_purview() { /* … */ }
 
-// The served address — the resolved port, when you asked for 0. `None` for
-// stdio, or if no bridge was installed.
+// The served address, from anywhere. `None` for stdio, or if no bridge was
+// installed — from here the transport is genuinely unknown, which is why this
+// one is an Option and `BoundBridge::local_addr()` is not.
 if let Some(addr) = cx.purview_addr() {
     // Render it, or put "copy the connect command" behind a button.
 }
 ```
 
-See [Where the client connects](./serving#where-the-client-connects) for what to do with that address.
+At setup you already know the transport, so take the address from `BoundBridge::local_addr()` instead. See [Where the client connects](./serving#where-the-client-connects) for what to do with it.
