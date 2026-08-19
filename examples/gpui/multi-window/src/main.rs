@@ -232,7 +232,8 @@ fn main() {
                      own window with its own append/clear tools. Read app://windows to see every \
                      open document and which windows are operable.",
                 )
-                .install_http(cx, "127.0.0.1:8935");
+                .http()
+                .install(cx, "127.0.0.1:8935");
 
             let win = papp.open("Library");
             win.set_summary("Open documents; each gets its own projected window");

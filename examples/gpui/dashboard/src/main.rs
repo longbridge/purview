@@ -239,7 +239,8 @@ fn main() {
                      shows the current page (see the table's offset/total). Use page to move \
                      the window, pause to stop the feed, report for an async summary.",
                 )
-                .install_http(cx, "127.0.0.1:8934");
+                .http()
+                .install(cx, "127.0.0.1:8934");
 
             let win = papp.open("Dashboard");
             win.set_summary("A live event feed with a paged table");

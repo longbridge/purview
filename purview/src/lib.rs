@@ -112,18 +112,34 @@
 //! never blocked; dropping the handle (or calling `.stop()`) shuts it down.
 //!
 //! ```no_run
+//! # fn main() -> Result<(), purview::ServeError> {
 //! # let (bridge, app) = purview::GuiBridge::headless().build();
-//! let running = bridge.spawn_stdio(); // or bridge.spawn_http("127.0.0.1:8931")
+//! let bound = bridge.http().bind("127.0.0.1:0")?; // 0: the OS picks a port
+//! println!("MCP endpoint: http://{}", bound.local_addr());
+//! let running = bound.spawn();
 //! // run your GUI event loop here; keep `running` alive for its lifetime.
 //! # let _ = (app, running);
+//! # Ok(())
+//! # }
 //! ```
+//!
+//! `spawn_stdio()` is the shape for stdio, which has no address to report.
+//! Binding on this thread is what makes a port already in use an error you can
+//! act on rather than a running app behind an unreachable server — and
+//! [`BoundHttp`] is the one type that knows an address, which is what to show
+//! the user or hand to a client.
+//!
+//! [`GuiBridge::http`] is also where HTTP-only settings live, so stdio never
+//! sees them. Chief among them is [`HttpBuilder::token`]: loopback is not a
+//! permission boundary, since every process on the machine — and every page in
+//! the user's browser — can reach the port.
 //!
 //! **Headless / server main** (you already run on tokio): await the blocking
 //! form until the connection closes.
 //!
 //! ```no_run
 //! # async fn run(bridge: purview::GuiBridge) -> Result<(), purview::ServeError> {
-//! bridge.serve_stdio().await // or bridge.serve_http("127.0.0.1:8931").await
+//! bridge.serve_stdio().await // or bridge.http().bind(addr)?.serve().await
 //! //
 //! # }
 //! ```
@@ -188,7 +204,7 @@ mod ui;
 pub use crate::{
     action::{IntoActionHandler, NoArgs, RegisteredHandler},
     block::{Block, Field, Severity},
-    builder::{GuiBridge, GuiBridgeBuilder, RunningBridge},
+    builder::{BoundHttp, GuiBridge, GuiBridgeBuilder, HttpBuilder, RunningBridge},
     error::{ActionError, ErrorCode, FieldError, ServeError},
     handle::{
         ActionBuilder, ActionHandle, Actions, AppHandle, BlockHandle, BlockRef, Blocks,

@@ -240,7 +240,8 @@ fn main() {
                     "A todo list. Read app://windows for the current rows, then use \
                      add/toggle/remove/clear_done. Row numbers in the table are 1-based.",
                 )
-                .install_http(cx, "127.0.0.1:8932");
+                .http()
+                .install(cx, "127.0.0.1:8932");
 
             let win = papp.open("Todos");
             win.set_summary("A todo list you can drive from the UI or an agent");

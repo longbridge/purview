@@ -3,8 +3,8 @@
 All examples live in **this** workspace (`examples/Cargo.toml`), separate from the
 root one, so building or testing Purview itself never compiles a GUI toolkit.
 They integrate via [`purview-gpui`](../purview-gpui), which hides the bridge
-glue: `Bridge::install_http` wires the channel, poster, background MCP server,
-main-thread drain loop, and keep-alive in one call.
+glue: `Bridge::http().install(..)` wires the channel, poster, background MCP server,
+main-thread drain loop, and keep-alive in one chain.
 
 Each serves MCP over Streamable HTTP on its own port, so several can run at once.
 Point an MCP client at the endpoint, read `app://windows`, then call the tools —
@@ -23,7 +23,8 @@ every window's actions are exposed as `{winId}__{action}`.
 A counter a human drives with buttons and an agent drives over MCP — both stay in
 sync through the same projection.
 
-- One-call setup with `Bridge::install_http`, returning a `purview::AppHandle<App>`.
+- One-chain setup with `Bridge::http().install(..)`, returning a
+  `purview::AppHandle<App>`.
 - A `fields` block updated through a single `bump()` that both the button
   listener and the agent action go through.
 - `on_entity` handlers driving the real gpui `Entity` on the main thread.

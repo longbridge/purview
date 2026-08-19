@@ -55,7 +55,7 @@ use purview::{ActionError, GuiBridge, Severity, on_ui};
 let (bridge, app) = GuiBridge::builder(|task| gui.run_on_main_thread(task))
     .instructions_append("This is an order management app.")
     .build();
-tokio::spawn(bridge.serve_stdio()); // or serve_http(addr)
+tokio::spawn(bridge.serve_stdio()); // or bridge.http().bind(addr)?.serve()
 
 // 2. When YOUR real window opens: create the bridge window, fill its initial
 //    state, and register its actions. `open` returns a `Window` handle you
@@ -114,9 +114,28 @@ GUI's own window events so the projection always matches what's on screen:
 
 - `bridge.serve_stdio()` — a single local client (e.g. an agent that spawns the
   process).
-- `bridge.serve_http(addr)` — Streamable HTTP: multiple concurrent clients share
-  one window state, with notifications broadcast to every session.
+- `bridge.http()` — the door to Streamable HTTP: multiple concurrent clients share
+  one window state, with notifications broadcast to every session. `.bind(addr)`
+  returns a `BoundHttp`, the only type that knows an address; bind port `0` and the
+  OS picks a free one.
 - `bridge.serve(transport)` — any rmcp transport.
+
+`BoundHttp` then serves either way: `.serve().await` if you own a runtime,
+`.spawn()` if a GUI owns your main thread (like `spawn_stdio()`, but with an
+address you kept):
+
+```rust,ignore
+let bound = bridge.http().token(secret).bind("127.0.0.1:0")?;
+let addr = bound.local_addr();   // show this, or write it out for a client
+let running = bound.spawn();     // keep it alive; dropping it stops the server
+```
+
+`.token(t)` requires `Authorization: Bearer <t>` on every request, and lives on the
+HTTP builder because stdio has no header to carry it. Loopback is not a permission
+boundary: every process on the machine can reach the port, and so can any page in
+the user's browser. See
+[Serving](https://longbridge.github.io/purview/guide/serving) for how clients are
+meant to find and authorize against a running app.
 
 ## Handler forms
 

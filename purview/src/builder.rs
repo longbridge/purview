@@ -1,12 +1,19 @@
-//! The [`GuiBridge`] facade: builder, and the `serve_stdio` / `serve_http`
-//! entry points.
+//! The [`GuiBridge`] facade: its builder, the stdio entry points, and the
+//! [`http`](GuiBridge::http) door to the Streamable HTTP ones.
 
 use std::{
     future::Future,
+    net::{SocketAddr, ToSocketAddrs},
     sync::{Arc, Mutex},
     thread,
 };
 
+use axum::{
+    extract::Request,
+    http::{StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+};
 use rmcp::{
     ServiceExt,
     service::RoleServer,
@@ -16,7 +23,7 @@ use rmcp::{
     },
 };
 use tokio::{
-    net::{TcpListener, ToSocketAddrs},
+    net::TcpListener,
     sync::{
         mpsc::{self, UnboundedReceiver},
         oneshot,
@@ -147,28 +154,28 @@ where
         Ok(())
     }
 
-    /// Serve over Streamable HTTP: multiple concurrent clients share one window
-    /// state (§10.1). Each session gets its own handler over the same core, and
-    /// notifications broadcast to all sessions. Runs until the process ends.
+    /// Enter the Streamable HTTP world: multiple concurrent clients share one
+    /// window state (§10.1), each session getting its own handler over the same
+    /// core, with notifications broadcast to all sessions.
     ///
-    /// The MCP endpoint is served at every path on `addr` (accepts anything
-    /// [`ToSocketAddrs`](tokio::net::ToSocketAddrs) — a `"host:port"` string, a
-    /// `SocketAddr`, …). By default only loopback `Host` headers are accepted
-    /// (DNS-rebinding protection); expose it to a LAN via a reverse proxy.
+    /// This is the only door to HTTP, and the reason it exists is that HTTP has
+    /// options stdio cannot use — a bearer token today, more later. Put them on
+    /// [`HttpBuilder`] and they stay out of the types a stdio app touches.
     ///
-    /// # Errors
-    ///
-    /// Returns an error if the address cannot be bound or the server exits
-    /// abnormally.
-    pub async fn serve_http<A>(mut self, addr: A) -> Result<(), ServeError>
-    where
-        A: ToSocketAddrs,
-    {
-        self.start_notifier();
-        let router = Self::http_router(self.inner.clone());
-        let listener = TcpListener::bind(addr).await?;
-        axum::serve(listener, router).await?;
-        Ok(())
+    /// ```no_run
+    /// # fn main() -> Result<(), purview::ServeError> {
+    /// # let (bridge, _app) = purview::GuiBridge::headless().build();
+    /// let bound = bridge.http().bind("127.0.0.1:8931")?;
+    /// let _running = bound.spawn(); // or `bound.serve().await` on your runtime
+    /// //
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn http(self) -> HttpBuilder<Cx> {
+        HttpBuilder {
+            bridge: self,
+            token: None,
+        }
     }
 
     /// Run the server on a dedicated background thread with its own tokio
@@ -191,23 +198,12 @@ where
         })
     }
 
-    /// Like [`spawn_stdio`](Self::spawn_stdio), but over Streamable HTTP
-    /// (multiple concurrent clients sharing one window state).
-    pub fn spawn_http<A>(self, addr: A) -> RunningBridge
-    where
-        A: ToSocketAddrs + Send + 'static,
-    {
-        RunningBridge::spawn(move |shutdown| async move {
-            self.serve_http_with_shutdown(addr, shutdown).await
-        })
-    }
-
     fn start_notifier(&mut self) {
         let rx = self.dirty_rx.take().expect("dirty receiver already taken");
         tokio::spawn(run_notifier(self.inner.clone(), rx));
     }
 
-    fn http_router(inner: Arc<Core<Cx>>) -> axum::Router {
+    fn http_router(inner: Arc<Core<Cx>>, token: Option<Arc<str>>) -> axum::Router {
         let service = StreamableHttpService::new(
             move || {
                 Ok(GuiBridgeServer {
@@ -217,7 +213,14 @@ where
             Arc::new(LocalSessionManager::default()),
             StreamableHttpServerConfig::default(),
         );
-        axum::Router::new().fallback_service(service)
+        let router = axum::Router::new().fallback_service(service);
+        match token {
+            None => router,
+            Some(token) => router.layer(middleware::from_fn(move |req: Request, next: Next| {
+                let token = token.clone();
+                async move { require_bearer(&token, req, next).await }
+            })),
+        }
     }
 
     async fn serve_with_shutdown<T, E, A>(
@@ -243,29 +246,197 @@ where
         running.waiting().await?;
         Ok(())
     }
+}
 
-    async fn serve_http_with_shutdown<A>(
-        mut self,
-        addr: A,
-        shutdown: oneshot::Receiver<()>,
-    ) -> Result<(), ServeError>
+/// Configuration for the Streamable HTTP server, from [`GuiBridge::http`].
+///
+/// Everything here is HTTP-only, which is the point of the type: a stdio app
+/// never sees a token it cannot present or a header it cannot set. Terminates
+/// in [`bind`](Self::bind).
+pub struct HttpBuilder<Cx = ()> {
+    bridge: GuiBridge<Cx>,
+    token: Option<Arc<str>>,
+}
+
+impl<Cx> HttpBuilder<Cx>
+where
+    Cx: 'static,
+{
+    /// Require every request to carry `Authorization: Bearer <token>`; anything
+    /// else gets a `401`.
+    ///
+    /// Loopback is not a permission boundary: every process on the machine can
+    /// reach the port, and so can any page in the user's browser (the `Host`
+    /// check that ships by default stops DNS rebinding, not a direct `POST` to
+    /// `127.0.0.1`). A token the caller must present is what turns "on this
+    /// machine" into "authorized".
+    ///
+    /// Generate a fresh one per run and hand it to the client alongside the
+    /// address.
+    pub fn token(mut self, token: impl Into<String>) -> Self {
+        self.token = Some(Arc::from(token.into()));
+        self
+    }
+
+    /// Bind the listener *without* serving yet, so the caller can read
+    /// [`BoundHttp::local_addr`] first.
+    ///
+    /// This is what makes port `0` usable: the OS picks a free port, and you
+    /// can show it in the UI or write it somewhere a client will find
+    /// before the first request arrives.
+    ///
+    /// The MCP endpoint is served at every path on `addr` (which accepts
+    /// anything [`ToSocketAddrs`](std::net::ToSocketAddrs) — a
+    /// `"host:port"` string, a `SocketAddr`, …). By default only loopback
+    /// `Host` headers are accepted (DNS-rebinding protection); expose it to
+    /// a LAN via a reverse proxy.
+    ///
+    /// Binding is synchronous and needs no runtime, so a GUI thread can call
+    /// this as readily as a tokio task can. An address that is already a
+    /// literal (`"127.0.0.1:8931"`, a `SocketAddr`) never touches a
+    /// resolver; only a real hostname does, and then on the calling thread.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the address cannot be bound (e.g. the port is
+    /// already in use).
+    pub fn bind<A>(self, addr: A) -> Result<BoundHttp<Cx>, ServeError>
     where
         A: ToSocketAddrs,
     {
-        self.start_notifier();
-        let router = Self::http_router(self.inner.clone());
-        let listener = TcpListener::bind(addr).await?;
-        axum::serve(listener, router)
-            .with_graceful_shutdown(async move {
-                let _ = shutdown.await;
-            })
-            .await?;
-        Ok(())
+        let listener = std::net::TcpListener::bind(addr)?;
+        let local_addr = listener.local_addr()?;
+        // tokio requires a non-blocking listener; doing it here keeps the only
+        // fallible steps on the caller's side of the handoff.
+        listener.set_nonblocking(true)?;
+        Ok(BoundHttp {
+            bridge: self.bridge,
+            token: self.token,
+            listener,
+            local_addr,
+        })
     }
 }
 
+/// A Streamable HTTP listener that is bound but not yet serving, returned by
+/// [`HttpBuilder::bind`].
+///
+/// This is the one place the served address is real, so it is the one type with
+/// a [`local_addr`](Self::local_addr): readable before the first request, which
+/// is what makes binding port `0` and *then* telling somebody where to connect
+/// possible. From here, [`serve`](Self::serve) if you own a runtime and
+/// [`spawn`](Self::spawn) if a GUI owns your main thread.
+pub struct BoundHttp<Cx = ()> {
+    bridge: GuiBridge<Cx>,
+    token: Option<Arc<str>>,
+    /// Kept as a `std` listener: converting it needs the runtime that will
+    /// serve it, which does not exist yet (and for `spawn` lives on another
+    /// thread).
+    listener: std::net::TcpListener,
+    local_addr: SocketAddr,
+}
+
+impl<Cx> BoundHttp<Cx>
+where
+    Cx: 'static,
+{
+    /// The address actually bound — the port the OS chose, when `0` was asked
+    /// for.
+    ///
+    /// This is what to render in the UI, put behind a "copy the connect
+    /// command" button, or write wherever a client will look for it.
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local_addr
+    }
+
+    /// Serve on the already-bound listener until the process ends. For a caller
+    /// that owns a tokio runtime.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the server exits abnormally.
+    pub async fn serve(self) -> Result<(), ServeError> {
+        let (listener, router) = self.into_parts()?;
+        axum::serve(listener, router).await?;
+        Ok(())
+    }
+
+    /// Serve on a dedicated background thread with its own runtime, returning
+    /// immediately. For a caller whose main thread belongs to a GUI.
+    ///
+    /// Infallible: the bind — the part that realistically fails — already
+    /// happened. Stops when the returned handle is dropped or
+    /// [`RunningBridge::stop`] is called.
+    pub fn spawn(self) -> RunningBridge {
+        RunningBridge::spawn(move |shutdown| async move {
+            let (listener, router) = self.into_parts()?;
+            axum::serve(listener, router)
+                .with_graceful_shutdown(async move {
+                    let _ = shutdown.await;
+                })
+                .await?;
+            Ok(())
+        })
+    }
+
+    /// Adopt the listener onto the current runtime, start the notifier, build
+    /// the router. All deferred to here rather than to
+    /// [`HttpBuilder::bind`]: the runtime that serves is the one that must
+    /// register the listener, and binding then dropping without serving
+    /// should leak no tokio task.
+    fn into_parts(self) -> Result<(TcpListener, axum::Router), ServeError> {
+        let BoundHttp {
+            mut bridge,
+            token,
+            listener,
+            ..
+        } = self;
+        let listener = TcpListener::from_std(listener)?;
+        bridge.start_notifier();
+        let router = GuiBridge::http_router(bridge.inner.clone(), token);
+        Ok((listener, router))
+    }
+}
+
+/// Gate one request on `Authorization: Bearer <token>`.
+///
+/// A static token is not MCP's OAuth flow; it is a local-transport measure, and
+/// the reason it matters is that a loopback port is reachable from any process
+/// on the machine *and* from any page in the user's browser. A header the
+/// attacker cannot guess is what closes both.
+async fn require_bearer(token: &str, req: Request, next: Next) -> Response {
+    let presented = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split_once(' '))
+        // RFC 7235: the scheme is case-insensitive.
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .map(|(_, value)| value.trim());
+
+    match presented {
+        Some(p) if constant_time_eq(p.as_bytes(), token.as_bytes()) => next.run(req).await,
+        _ => (
+            StatusCode::UNAUTHORIZED,
+            [(header::WWW_AUTHENTICATE, "Bearer")],
+            "unauthorized
+",
+        )
+            .into_response(),
+    }
+}
+
+/// Compare two byte strings without leaking *where* they differ through timing.
+/// The length is not hidden, which is fine: it is not the secret.
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 /// A handle to a bridge running on its own background thread (see
-/// [`GuiBridge::spawn_stdio`] / [`GuiBridge::spawn_http`]). The server is
+/// [`GuiBridge::spawn_stdio`] / [`BoundHttp::spawn`]). The server is
 /// stopped gracefully when this handle is dropped or [`RunningBridge::stop`] is
 /// called.
 pub struct RunningBridge {

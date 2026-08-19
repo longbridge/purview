@@ -29,7 +29,8 @@ or run `cd website && npm run dev`.
 // so the two can never disagree.
 let papp = Bridge::new()
     .instructions_append("A counter. Use increment/decrement.")
-    .install_http(cx, "127.0.0.1:8931");
+    .http()
+    .install(cx, "127.0.0.1:8931");
 
 let win = papp.open("Counter");
 let field = win.blocks().fields([("Count", 0)]);

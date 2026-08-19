@@ -262,7 +262,8 @@ fn main() {
                      Submitting opens a confirmation modal; while it is open the form's own \
                      tools are not offered — call confirm or cancel on the modal window.",
                 )
-                .install_http(cx, "127.0.0.1:8933");
+                .http()
+                .install(cx, "127.0.0.1:8933");
 
             let win = papp.open("Transfer");
             win.set_summary("Fill in a transfer, then submit for confirmation");

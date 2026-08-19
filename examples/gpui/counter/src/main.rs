@@ -2,9 +2,9 @@
 //! human can drive with buttons and an AI agent can drive over MCP — both stay
 //! in sync through the same purview projection.
 //!
-//! `purview-gpui` hides the bridge glue: [`Bridge::install_http`] wires the
-//! channel, poster, background MCP server, main-thread drain loop, and
-//! keep-alive in one call; [`on_entity`] turns a gpui `Entity` into an action
+//! `purview-gpui` hides the bridge glue: [`Bridge::http`] then `install` wires
+//! the channel, poster, background MCP server, main-thread drain loop, and
+//! keep-alive in one chain; [`on_entity`] turns a gpui `Entity` into an action
 //! handler that runs on the main thread exactly like a button click.
 
 use gpui::*;
@@ -82,12 +82,14 @@ fn main() {
         .run(|cx: &mut App| {
             gpui_component::init(cx);
 
-            // One call wires the whole bridge: Send channel + poster + build +
+            // One chain wires the whole bridge: Send channel + poster + build +
             // background HTTP server + main-thread drain loop + keep-alive (the
             // server stops when the App tears down). Returns a purview AppHandle.
+            // `http()` is where HTTP-only settings live — a bearer token, say.
             let papp = Bridge::new()
                 .instructions_append("A single-window counter. Use increment/decrement.")
-                .install_http(cx, "127.0.0.1:8931");
+                .http()
+                .install(cx, "127.0.0.1:8931");
 
             // Read side: describe the window and its mirrored content up front.
             let win = papp.open("Counter");
