@@ -130,8 +130,7 @@ impl Render for Library {
                         .label("open a document")
                         .on_click(cx.listener(|this, _, _, cx| {
                             let title = format!("Doc {}", this.open.len() + 1);
-                            let lib = cx.entity();
-                            open_document(title, &lib, cx);
+                            open_document(title, this, cx);
                         })),
                 ),
             )
@@ -140,17 +139,25 @@ impl Render for Library {
 
 /// Create a real window *and* its projected counterpart, wiring the document's
 /// own tools. Both the button and the library's `open` tool go through here.
-fn open_document(title: String, lib: &Entity<Library>, cx: &mut App) {
+///
+/// It takes `&mut Library` rather than an `Entity<Library>` because both
+/// callers are already inside that entity's lease — a `cx.listener` and an
+/// `on_entity` handler both hand you `&mut Library`. Calling `entity.update()`
+/// again from there is a double lease, which gpui aborts the process over.
+fn open_document(title: String, lib: &mut Library, cx: &mut Context<Library>) {
     // A projected window for this document, obtained through `cx.purview()` —
     // no `AppHandle` had to be threaded into the view.
     let win = cx.purview().open(title.clone());
     let body = win.blocks().text("(empty)");
+    // For the teardown hook below, which runs long after this call returns.
+    let library = cx.entity();
 
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::centered(size(px(300.), px(240.)), cx)),
         ..Default::default()
     };
     let doc_win = win.clone();
+    let retire = win.clone();
     let opened = cx.open_window(options, move |window, cx| {
         window.set_window_title(&title);
         let doc = cx.new(|_| Doc {
@@ -188,13 +195,30 @@ fn open_document(title: String, lib: &Entity<Library>, cx: &mut App) {
                 Ok::<_, ActionError>(Outcome::message("cleared"))
             }));
 
-        cx.new(|cx| Root::new(doc, window, cx))
+        let root = cx.new(|cx| Root::new(doc, window, cx));
+
+        // Teardown: when the real window goes away its root view is released, and
+        // that is the signal to retire the projection with it — otherwise the
+        // agent keeps being offered this document's tools forever.
+        //
+        // The `Root` is what we watch, not the `Doc`: purview's action handlers
+        // hold clones of `Entity<Doc>`, so the document entity outlives its
+        // window and observing *it* would never fire. Worse, the tools would
+        // still "work", quietly editing a document nobody can see.
+        cx.observe_release(&root, move |_, cx| {
+            retire.close();
+            library.update(cx, |l, cx| {
+                l.mutate(cx, |s| s.open.retain(|id| id.as_str() != retire.id()))
+            });
+        })
+        .detach();
+
+        root
     });
 
     match opened {
-        Ok(_) => lib.update(cx, |l, cx| {
-            l.mutate(cx, |s| s.open.push(win.id().to_string()))
-        }),
+        // Straight through the lease we already hold, no second `update`.
+        Ok(_) => lib.mutate(cx, |s| s.open.push(win.id().to_string())),
         Err(_) => win.close(), // real window failed: retire the projection too
     }
 }
@@ -209,10 +233,9 @@ fn register_library_actions(win: &PvWindow, lib: &Entity<Library>) {
             if title.is_empty() {
                 return Err(ActionError::field("title", "must not be empty"));
             }
-            let lib = cx.entity();
             // `openedWindowIds` is filled by purview automatically, so the agent
             // learns the new window's id from this very call's result.
-            open_document(title, &lib, cx);
+            open_document(title, this, cx);
             Ok(Outcome::message(format!(
                 "{} document(s) open",
                 this.open.len()
