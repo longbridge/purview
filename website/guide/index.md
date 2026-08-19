@@ -4,6 +4,12 @@ Purview implements the [MCP GUI Bridge Protocol v0.1.0](/spec/). It sits between
 
 You never build protocol messages. You describe windows and keep them current; the library serves them.
 
+## Why "Purview"
+
+A *purview* is the range of what someone is allowed to see and to decide — as in "within the purview of". That is precisely what a projection is: the agent's purview over your application. What you put in it, the agent can read; the actions you expose, the agent may invoke. Everything else is not hidden behind a permission check — it never reaches the wire at all.
+
+The word also carries `view` inside it, which is the other half of the story: what the agent holds is a *view* of your GUI, never the GUI itself. It cannot click your buttons or reach past the projection into your widgets; it can only ask, through an action you defined, for something to happen.
+
 ## The three ideas
 
 **Framework-agnostic core.** The `purview` crate links no GUI toolkit. It reaches your main thread through one closure you register at startup.
