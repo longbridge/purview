@@ -66,7 +66,7 @@ fn main() {
 | `HttpBridge` 上的方法 | 作用 |
 | --- | --- |
 | `.token(token)` | 要求请求携带 `Authorization: Bearer <token>`——参见[授权](./serving#授权) |
-| `.bind(addr)` | 构建并绑定，返回 `Result<BoundBridge>`。整个初始化过程中唯一会失败的一步 |
+| `.bind(addr)` | 构建并绑定，返回 `io::Result<BoundBridge>`。整个初始化过程中唯一会失败的一步——而它能失败的也只有绑定套接字这一件事 |
 
 | `BoundBridge` 上的方法 | 作用 |
 | --- | --- |

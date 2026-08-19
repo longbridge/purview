@@ -66,7 +66,7 @@ fn main() {
 | On `HttpBridge` | Does |
 | --- | --- |
 | `.token(token)` | Requires `Authorization: Bearer <token>` — see [Authorization](./serving#authorization) |
-| `.bind(addr)` | Builds and binds, returning `Result<BoundBridge>`. The one part of setup that can fail |
+| `.bind(addr)` | Builds and binds, returning `io::Result<BoundBridge>`. The one part of setup that can fail — and a socket bind is all it can fail at |
 
 | On `BoundBridge` | Does |
 | --- | --- |

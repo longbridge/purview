@@ -3,6 +3,7 @@
 
 use std::{
     future::Future,
+    io,
     net::{SocketAddr, ToSocketAddrs},
     sync::{Arc, Mutex},
     thread,
@@ -298,9 +299,11 @@ where
     ///
     /// # Errors
     ///
-    /// Returns an error if the address cannot be bound (e.g. the port is
-    /// already in use).
-    pub fn bind<A>(self, addr: A) -> Result<BoundHttp<Cx>, ServeError>
+    /// [`io::Error`](std::io::Error), and only that: binding a socket is all
+    /// this does, so a [`ServeError`]'s other failures cannot arise here.
+    /// Usually the port is already in use. `?` still lifts it into a
+    /// `ServeError` where the caller returns one.
+    pub fn bind<A>(self, addr: A) -> io::Result<BoundHttp<Cx>>
     where
         A: ToSocketAddrs,
     {

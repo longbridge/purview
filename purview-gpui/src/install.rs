@@ -2,10 +2,13 @@
 //! server, main-thread drain loop, and keep-alive, returning a ready
 //! [`AppHandle`].
 
-use std::net::{SocketAddr, ToSocketAddrs};
+use std::{
+    io,
+    net::{SocketAddr, ToSocketAddrs},
+};
 
 use gpui::{App, Global};
-use purview::{AppHandle, BoundHttp, GuiBridge, RunningBridge, ServeError};
+use purview::{AppHandle, BoundHttp, GuiBridge, RunningBridge};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 /// A closure posted from the MCP thread, to run on gpui's main thread.
@@ -104,9 +107,9 @@ impl HttpBridge {
     ///
     /// # Errors
     ///
-    /// Returns an error if the address cannot be bound (typically: the port is
-    /// already in use).
-    pub fn bind(self, addr: impl ToSocketAddrs) -> Result<BoundBridge, ServeError> {
+    /// [`io::Error`](std::io::Error): binding a socket is the only thing here
+    /// that touches the outside world. Usually the port is already in use.
+    pub fn bind(self, addr: impl ToSocketAddrs) -> io::Result<BoundBridge> {
         let (bridge, app, rx) = build(self.instructions);
         let mut http = bridge.http();
         if let Some(token) = self.token {
