@@ -129,6 +129,9 @@ export default defineConfig({
         nav: [
           { text: 'Guide', link: '/guide/', activeMatch: '/guide/' },
           { text: 'Spec', link: '/spec/', activeMatch: '/spec/' },
+          // rustdoc, built by the Pages workflow and served from public/api/.
+          // `target` also stops the SPA router from claiming the path.
+          { text: 'API', link: '/api/', target: '_blank' },
         ],
         sidebar: sidebarEn,
         outline: { level: [2, 3], label: 'On this page' },
@@ -148,6 +151,8 @@ export default defineConfig({
         nav: [
           { text: '指南', link: '/zh-CN/guide/', activeMatch: '/zh-CN/guide/' },
           { text: '规范', link: '/zh-CN/spec/', activeMatch: '/zh-CN/spec/' },
+          // rustdoc is English-only, so every locale points at the same page.
+          { text: 'API 文档', link: '/api/', target: '_blank' },
         ],
         sidebar: sidebarZhCN,
         outline: { level: [2, 3], label: '本页内容' },
@@ -171,6 +176,8 @@ export default defineConfig({
         nav: [
           { text: '指南', link: '/zh-HK/guide/', activeMatch: '/zh-HK/guide/' },
           { text: '規範', link: '/zh-HK/spec/', activeMatch: '/zh-HK/spec/' },
+          // rustdoc is English-only, so every locale points at the same page.
+          { text: 'API 文件', link: '/api/', target: '_blank' },
         ],
         sidebar: sidebarZhHK,
         outline: { level: [2, 3], label: '本頁內容' },

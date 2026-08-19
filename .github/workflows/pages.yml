@@ -1,4 +1,9 @@
-# Build the VitePress site in website/ and publish it to GitHub Pages.
+# Build the VitePress site in website/ and publish it to GitHub Pages,
+# with the rustdoc for both crates under /api/.
+#
+# The crates are unpublished, so there is no docs.rs to link to: `cargo doc`
+# runs here and its output is copied into the site. That is why a change under
+# purview/ or purview-gpui/ redeploys the site — the API pages are part of it.
 #
 # Enable it once under Settings → Pages → Build and deployment →
 # Source: "GitHub Actions".
@@ -9,6 +14,10 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'purview/**'
+      - 'purview-gpui/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - '.github/workflows/pages.yml'
   # Allows a manual run from the Actions tab.
   workflow_dispatch:
@@ -42,6 +51,20 @@ jobs:
           cache: npm
           cache-dependency-path: website/package-lock.json
 
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # purview-gpui links gpui, whose build needs these; documenting it does
+      # too. Same list as the Rust workflow's test job.
+      - name: Install gpui system dependencies
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang \
+            libfontconfig-dev libwayland-dev libasound2-dev libvulkan-dev \
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+
       - run: npm ci
 
       # Runs again inside `npm run build`; as its own step the failure reads as
@@ -49,7 +72,25 @@ jobs:
       - name: Check config links and locale parity
         run: npm run check
 
+      # Fail on a broken intra-doc link rather than publishing pages that lead
+      # nowhere. `--no-deps` keeps the warnings ours to fix.
+      - name: Build the API docs
+        working-directory: .
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --no-deps -p purview -p purview-gpui
+
       - run: npm run build
+
+      # After `npm run build`, which empties dist/. The landing page shipped in
+      # public/api/ is re-copied last, so a future cargo that generates its own
+      # root index.html cannot replace it.
+      - name: Publish the API docs under /api/
+        working-directory: .
+        run: |
+          mkdir -p website/.vitepress/dist/api
+          cp -r target/doc/. website/.vitepress/dist/api/
+          cp website/public/api/index.html website/.vitepress/dist/api/index.html
 
       - uses: actions/configure-pages@v6
 

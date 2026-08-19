@@ -21,11 +21,20 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const LOCALES = ['zh-CN', 'zh-HK'] // compared against the English root
 const problems = []
 
-/** Resolve a site-absolute link to the file VitePress would render. */
+/**
+ * Resolve a site-absolute link to the file VitePress would serve: a Markdown
+ * page, or a static file under public/ (which is copied verbatim into the
+ * build — /api/ is the rustdoc landing page, not a page of its own).
+ */
 function resolves(link) {
   const rel = link.replace(/^\/+|\/+$/g, '')
   const candidates = rel
-    ? [join(root, `${rel}.md`), join(root, rel, 'index.md')]
+    ? [
+        join(root, `${rel}.md`),
+        join(root, rel, 'index.md'),
+        join(root, 'public', rel),
+        join(root, 'public', rel, 'index.html'),
+      ]
     : [join(root, 'index.md')]
   return candidates.some((p) => existsSync(p))
 }
