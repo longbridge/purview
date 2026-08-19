@@ -14,12 +14,21 @@
 //! - **dynamic availability** — [`PvAction::set_available`] hides `clear_done`
 //!   from `tools/list` when nothing is done, so the agent only ever sees tools
 //!   it can actually use.
+//!
+//! The list itself is `ListItem` + `Checkbox` rather than hand-drawn `[x]`
+//! markers, and the new-task box is a real input — a person can add any task
+//! the agent's `add` tool could, which was not true when the only button
+//! appended "task N".
 
 use gpui::*;
 use gpui_component::{
-    Root,
+    Disableable as _, IconName, Root, Sizable as _,
     button::{Button, ButtonVariants as _},
-    h_flex, v_flex,
+    checkbox::Checkbox,
+    h_flex,
+    input::{Input, InputEvent, InputState},
+    list::ListItem,
+    v_flex,
 };
 use purview_gpui::{
     ActionError, Bridge, Outcome, PvAction, PvTable, PvWindow, on_entity, on_entity_with,
@@ -59,11 +68,51 @@ struct Todo {
 /// `table` block and the `clear_done` action (whose availability tracks state).
 struct Todos {
     items: Vec<Todo>,
+    /// The new-task box. Its contents are a draft, not list state — the list is
+    /// `items`, and both sides funnel into it through [`Todos::mutate`].
+    draft: Entity<InputState>,
     table: PvTable,
     clear_done: Option<PvAction>,
+    /// Dropping these would stop Enter adding and the button greying out.
+    _subs: Vec<Subscription>,
 }
 
 impl Todos {
+    fn new(window: &mut Window, cx: &mut Context<Self>, table: PvTable) -> Self {
+        let draft = cx.new(|cx| InputState::new(window, cx).placeholder("What to do"));
+        let subs =
+            vec![
+                cx.subscribe_in(&draft, window, |this, _, event: &InputEvent, window, cx| {
+                    match event {
+                        // Enter is the fast path; the button below does the same thing.
+                        InputEvent::PressEnter { .. } => this.add_draft(window, cx),
+                        // Re-render so the add button's disabled state tracks the box,
+                        // which is why an empty box needs no error message.
+                        InputEvent::Change => cx.notify(),
+                        _ => {}
+                    }
+                }),
+            ];
+
+        Self {
+            items: Vec::new(),
+            draft,
+            table,
+            clear_done: None,
+            _subs: subs,
+        }
+    }
+
+    /// Add whatever is in the box, then clear it.
+    fn add_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.draft.read(cx).value().trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        self.mutate(cx, |s| s.items.push(Todo { text, done: false }));
+        self.draft
+            .update(cx, |state, cx| state.set_value("", window, cx));
+    }
     /// Push the whole list into the projection. Every mutation funnels through
     /// here, so the mirrored table and the real state cannot diverge.
     fn sync(&self) {
@@ -111,32 +160,41 @@ impl Todos {
 
 impl Render for Todos {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let stats = self.stats();
+        let can_add = !self.draft.read(cx).value().trim().is_empty();
+
         let rows: Vec<_> = self
             .items
             .iter()
             .enumerate()
             .map(|(i, t)| {
-                let label = if t.done {
-                    format!("[x] {}", t.text)
-                } else {
-                    format!("[ ] {}", t.text)
-                };
-                h_flex()
-                    .gap_2()
+                // The remove button is built inside `suffix`, which is a `Fn` and
+                // may run on every render, so it takes the entity and makes a
+                // fresh handler each time rather than moving one in.
+                let entity = cx.entity();
+                ListItem::new(("todo", i))
                     .child(
-                        Button::new(("toggle", i))
-                            .label(label)
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                        Checkbox::new(("done", i))
+                            .checked(t.done)
+                            .label(t.text.clone())
+                            .on_click(cx.listener(move |this, _: &bool, _, cx| {
                                 this.mutate(cx, |s| s.items[i].done = !s.items[i].done)
                             })),
                     )
-                    .child(Button::new(("remove", i)).label("x").on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.mutate(cx, |s| {
-                                s.items.remove(i);
+                    .suffix(move |_, _| {
+                        let entity = entity.clone();
+                        Button::new(("remove", i))
+                            .icon(IconName::Close)
+                            .ghost()
+                            .xsmall()
+                            .on_click(move |_, _, cx| {
+                                entity.update(cx, |this, cx| {
+                                    this.mutate(cx, |s| {
+                                        s.items.remove(i);
+                                    })
+                                });
                             })
-                        },
-                    )))
+                    })
             })
             .collect();
 
@@ -146,23 +204,25 @@ impl Render for Todos {
             .size_full()
             .child(format!(
                 "{} open / {} total",
-                self.items.len() - self.stats().done,
-                self.items.len()
+                stats.total - stats.done,
+                stats.total
             ))
             .children(rows)
             .child(
-                Button::new("add")
-                    .primary()
-                    .label("+ sample task")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let n = this.items.len() + 1;
-                        this.mutate(cx, move |s| {
-                            s.items.push(Todo {
-                                text: format!("task {n}"),
-                                done: false,
-                            })
-                        })
-                    })),
+                h_flex()
+                    .gap_2()
+                    .child(div().flex_1().child(Input::new(&self.draft)))
+                    // Disabled on an empty box, so there is nothing to explain
+                    // when a click does nothing.
+                    .child(
+                        Button::new("add")
+                            .primary()
+                            .label("add")
+                            .disabled(!can_add)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.add_draft(window, cx)),
+                            ),
+                    ),
             )
     }
 }
@@ -257,11 +317,7 @@ fn main() {
             };
             cx.open_window(options, move |window, cx| {
                 window.set_window_title("Todos");
-                let todos = cx.new(|_| Todos {
-                    items: Vec::new(),
-                    table,
-                    clear_done: None,
-                });
+                let todos = cx.new(|cx| Todos::new(window, cx, table));
 
                 register_actions(&win, &todos, cx);
 
