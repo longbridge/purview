@@ -31,7 +31,7 @@ const sidebarEn = [
   },
   {
     text: 'Specification',
-    items: [{ text: 'MCP GUI Bridge Protocol v1.0', link: '/spec/' }],
+    items: [{ text: 'MCP GUI Bridge Protocol v0.1.0', link: '/spec/' }],
   },
 ]
 
@@ -64,7 +64,7 @@ const sidebarZhCN = [
   },
   {
     text: '规范',
-    items: [{ text: 'MCP GUI Bridge Protocol v1.0', link: '/zh-CN/spec/' }],
+    items: [{ text: 'MCP GUI Bridge Protocol v0.1.0', link: '/zh-CN/spec/' }],
   },
 ]
 
@@ -97,7 +97,7 @@ const sidebarZhHK = [
   },
   {
     text: '規範',
-    items: [{ text: 'MCP GUI Bridge Protocol v1.0', link: '/zh-HK/spec/' }],
+    items: [{ text: 'MCP GUI Bridge Protocol v0.1.0', link: '/zh-HK/spec/' }],
   },
 ]
 
