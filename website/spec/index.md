@@ -4,7 +4,7 @@ outline: [2, 3]
 
 # MCP GUI Bridge Protocol
 
-**Version 1.0** · Status: Proposed · Built on MCP
+**Version 0.1.0** · Status: Proposed · Built on MCP
 
 An application-layer protocol that exposes the UI state and operations of a multi-window graphical application to AI agents via MCP. An agent can read the data of all windows, operate the windows that are currently operable (including modal dialogs), and navigate between windows and views.
 

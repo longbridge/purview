@@ -4,7 +4,7 @@ outline: [2, 3]
 
 # MCP GUI Bridge Protocol
 
-**Version 1.0** · 状态：Proposed · 基于 MCP 构建
+**Version 0.1.0** · 状态：Proposed · 基于 MCP 构建
 
 一个应用层协议，通过 MCP 将多窗口图形应用的 UI 状态与操作暴露给 AI Agent。Agent 可以读取所有窗口的数据、操作当前可操作的窗口（包括模态对话框），并在窗口与视图之间导航。
 
