@@ -54,7 +54,7 @@ Projection::new()
 
 ### 修補
 
-`win.blocks()` 會附加一個內容區塊，並回傳一個具型別的控制柄供你日後寫入：
+另一層，給那些沒有變更訊號可掛的宿主。`win.blocks()` 會附加一個內容區塊，並回傳一個具型別的控制柄供你日後寫入：
 
 ```rust
 let win = app.open("Inbox");
@@ -94,6 +94,10 @@ impl Todos {
 ```
 
 `set_rows`（以及 `ListHandle::set_all`）一步替換整個集合。優先用它，而不是 `clear_rows` 加一圈 `push_row`：它只取一次狀態鎖、只遞增一次 `version`，所以 Agent 在同步途中讀 `app://windows` 不可能撞見區塊被清空的那一刻。`set_projection` 就是同一個論證放大到整個視窗——這也正是為什麼上面這套紀律只在「沒有人能替你呼叫」的地方才需要。
+
+::: warning 在 gpui 上夠不著
+`PvWindow` 刻意不暴露 `blocks()`，所以這一節在 gpui 上根本編譯不過——在那裡，視窗是被描述的。如果你確實有理由伸到這一層，`into_core()` 就是那道門；為什麼是一道門而不是一片敞地，見[型別別名](./gpui-setup#型別別名)。
+:::
 
 ::: warning 欄位是 upsert
 `FieldsHandle::set` 在標籤未知時會附加一個欄位，而不是回報錯誤。這讓投影可以動態增長欄位——但也意味著標籤打錯只會靜靜多出一個欄位，而不是失敗。

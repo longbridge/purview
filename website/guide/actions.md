@@ -25,6 +25,10 @@ Each window-level action becomes an MCP tool named `{winId}__{action}`. Build on
 | `\|\| async { … }` | tokio | Async work, no args |
 | `\|p\| async { … }` | tokio | Async work with args |
 
+::: tip On gpui
+`on_entity` / `on_entity_with` wrap the `on_ui(|cx|)` forms so a handler receives `&mut V` and `&mut Context<V>` — the same pair a button's `cx.listener` gets. See [Entity handlers](./gpui-setup#entity-handlers).
+:::
+
 ```rust
 #[derive(Deserialize, JsonSchema)]
 struct Add { text: String }

@@ -44,7 +44,7 @@ stdio 那側是同樣的形狀：`spawn_stdio()`，只是沒有位址可報。
 ::: danger 唯一的生命週期陷阱
 `RunningBridge::drop` 會優雅地關閉伺服器。如果你讓這個控制柄在初始化結束時離開作用域，伺服器就會立刻停止——而你的應用程式仍在執行，只是默默地再也無法被連上。`RunningBridge::stop()` 則是明確地做同一件事。
 
-`purview-gpui` 徹底消除了這個陷阱：它把控制柄的生命週期綁定到 gpui `App` 上。參見[設定與處理器](./gpui-setup)。
+`purview-gpui` 徹底消除了這個陷阱：它把控制柄的生命週期綁定到 gpui `App` 上。參見[使用 purview-gpui](./gpui-setup)。
 :::
 
 ## 選擇傳輸方式

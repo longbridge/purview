@@ -18,7 +18,7 @@ async fn main() -> Result<(), purview::ServeError> {
         .instructions_append("An order-management app.")
         .build();
 
-    // 2. Describe a window and its initial content.
+    // 2. Open a window and lay out its initial content.
     let win = app.open("Order");
     win.set_summary("Editing order #12345");
     let form = win.blocks().fields([("Recipient", ""), ("Amount", "$0")]);
@@ -40,7 +40,7 @@ async fn main() -> Result<(), purview::ServeError> {
 That is the whole shape of every integration: **build → describe → register → serve**. Everything else in this guide fills in those four steps.
 
 ::: tip If your host signals change
-The projection above is patched through the handle you kept, which is the right shape for a host that cannot tell you when state moved. Where it can — gpui's `cx.notify()`, or any observer you can hook — describe the window from state instead with `win.set_projection(..)`: one write, nothing to forget. See [Windows & blocks](./windows#two-ways-to-keep-a-window-current).
+The window above is *patched*: the handle you kept is poked when something changes, which is the right shape for a host that cannot tell you when state moved. Where it can — gpui's `cx.notify()`, or any observer you can hook — describe the window from state instead with `win.set_projection(..)`: one write, nothing to forget. See [Windows & blocks](./windows#two-ways-to-keep-a-window-current).
 :::
 
 ## What the agent sees

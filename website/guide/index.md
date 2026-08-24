@@ -25,6 +25,10 @@ The word also carries `view` inside it, which is the other half of the story: wh
 | `purview` | Always. It is the core: projection, protocol, server. |
 | `purview-gpui` | Your UI is [gpui](https://www.gpui.rs/). It removes the thread-marshaling boilerplate — see [Using purview-gpui](./gpui-setup). |
 
+::: tip On gpui, know where you are heading
+The shape you want is a [`Project`](./gpui-setup#describing-a-window) impl plus one `attach` call. The pages before that one are the vocabulary — blocks, actions, errors — and worth reading first; just read their block-handle snippets as the *other* of [two ways to keep a window current](./windows#two-ways-to-keep-a-window-current), and not the one you will write.
+:::
+
 ## Mental model
 
 Two flows, and keeping them separate is the single most important habit:
@@ -34,15 +38,17 @@ Two flows, and keeping them separate is the single most important habit:
 **Write side (agent → GUI).** Each action becomes an MCP tool. Its handler triggers real business logic or GUI operations; it does **not** edit the projection directly — the change flows back through the read side.
 
 ::: tip Why it matters
-If a handler wrote to the projection directly, an agent-driven change and a human-driven change would take different paths and eventually disagree. Keep one path: on gpui, make the projection a function of your state (`Project`) and both changes end at the same `cx.notify()`; elsewhere, funnel every mutation through a single `sync()` method.
+If a handler wrote to the projection directly, an agent-driven change and a human-driven change would take different paths and eventually disagree. Keep one path: on gpui, make the projection a function of your state ([`Project`](./gpui-setup#describing-a-window)) and both changes end at the same `cx.notify()`; elsewhere, funnel every mutation through a single `sync()` method.
 :::
 
-## The three things you hold
+## What you hold
 
 | Handle | From | For |
 | --- | --- | --- |
 | `AppHandle<Cx>` | `build()` | Opening windows; reading the snapshot |
-| `Window<Cx>` | `app.open(title)` | Summary, blocks, actions, modals, close |
-| Block handles | `win.blocks().fields(..)` etc. | Updating that block later |
+| `Window<Cx>` | `app.open(title)` | Describing the window, registering actions, modals, close |
+| Block handles | `win.blocks().fields(..)` etc. | Updating one block later — only if you patch instead of describing |
+
+The first two you always hold. The third you hold only where nothing can tell you that state changed; where something can, a window is described in one call and there is no per-block handle at all.
 
 All of them are cheap to clone, `Send + Sync`, and hold a weak reference to the shared core — so you can store them in GUI components and call them from any thread. Once the core is dropped, their operations become safe no-ops.

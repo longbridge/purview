@@ -18,7 +18,7 @@ async fn main() -> Result<(), purview::ServeError> {
         .instructions_append("An order-management app.")
         .build();
 
-    // 2. Describe a window and its initial content.
+    // 2. Open a window and lay out its initial content.
     let win = app.open("Order");
     win.set_summary("Editing order #12345");
     let form = win.blocks().fields([("Recipient", ""), ("Amount", "$0")]);

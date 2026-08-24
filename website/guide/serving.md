@@ -44,7 +44,7 @@ Binding happens on your thread, which is what makes a port already in use an err
 ::: danger The one lifetime trap
 `RunningBridge::drop` shuts the server down gracefully. If you let the handle fall out of scope at the end of setup, the server stops immediately — while your app keeps running, silently unreachable. `RunningBridge::stop()` does the same thing explicitly.
 
-`purview-gpui` removes this trap entirely: it ties the handle to the gpui `App`'s lifetime. See [Setup & handlers](./gpui-setup).
+`purview-gpui` removes this trap entirely: it ties the handle to the gpui `App`'s lifetime. See [Using purview-gpui](./gpui-setup).
 :::
 
 ## Choosing a transport

@@ -25,6 +25,10 @@
 | `\|\| async { … }` | tokio | 异步逻辑，无参数 |
 | `\|p\| async { … }` | tokio | 带参数的异步逻辑 |
 
+::: tip 在 gpui 上
+`on_entity` / `on_entity_with` 把 `on_ui(|cx|)` 这两种形态包了一层，于是处理器收到的是 `&mut V` 和 `&mut Context<V>`——正是按钮的 `cx.listener` 拿到的那一对。见 [Entity 处理器](./gpui-setup#entity-处理器)。
+:::
+
 ```rust
 #[derive(Deserialize, JsonSchema)]
 struct Add { text: String }

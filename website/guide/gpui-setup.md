@@ -12,7 +12,7 @@ By hand, that is five moving parts:
 2. **A poster closure** handed to `GuiBridge::builder`, moving the sender onto the MCP thread.
 3. **Build and spawn** the bridge and its background server.
 4. **A drain loop** on the main thread, applying each posted closure via `cx.update`.
-5. **Keeping `RunningBridge` alive** past the end of setup — the trap from [Serving](./serving#the-one-lifetime-trap).
+5. **Keeping `RunningBridge` alive** past the end of setup — the trap from [Serving](./serving#you-have-a-gui-event-loop).
 
 ::: tip With the crate
 One statement. The channel still exists — it is the necessary `Send` bridge — but you never see it.

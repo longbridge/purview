@@ -25,6 +25,14 @@
 | `\|\| async { … }` | tokio | 非同步工作，無參數 |
 | `\|p\| async { … }` | tokio | 帶參數的非同步工作 |
 
+::: tip 在 gpui 上
+`on_entity` / `on_entity_with` 把 `on_ui(|cx|)` 這兩種形態包了一層，於是處理器收到的是 `&mut V` 與 `&mut Context<V>`——正是按鈕的 `cx.listener` 拿到的那一對。見 [Entity 處理器](./gpui-setup#entity-處理器)。
+:::
+
+::: tip 在 gpui 上
+`on_entity` / `on_entity_with` 把 `on_ui(|cx|)` 這兩種形態包了一層，於是處理器收到的是 `&mut V` 與 `&mut Context<V>`——正是按鈕的 `cx.listener` 拿到的那一對。見 [Entity 處理器](./gpui-setup#entity-處理器)。
+:::
+
 ```rust
 #[derive(Deserialize, JsonSchema)]
 struct Add { text: String }

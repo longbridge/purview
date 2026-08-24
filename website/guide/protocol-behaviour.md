@@ -48,6 +48,8 @@ A modal must carry the tools needed to dismiss it. If the parent's tools vanish 
 
 Every window carries a `version`. A tool call may include `expectedVersion`; if it no longer matches, Purview rejects the call with `stale_state` (and the current version) **before your handler runs**. Two agents cannot silently clobber each other, and you write nothing to get it.
 
+What makes that usable is how the version moves: a whole projection is **one** bump, and a write that changes nothing is none. So the version advances when what the agent read actually changed — not once per field you happened to touch on the way. Patching four blocks one handle at a time is four bumps, which is the other reason to [describe a window](./windows#two-ways-to-keep-a-window-current) where you can.
+
 ## And the rest
 
 **openedWindowIds.** Windows opened during a handler are tracked and reported in that call's result, so the agent immediately learns their ids.

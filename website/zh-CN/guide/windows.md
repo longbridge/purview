@@ -54,7 +54,7 @@ Projection::new()
 
 ### 修补
 
-`win.blocks()` 追加一个内容块，并返回一个类型化句柄供你日后写入：
+另一层，给那些没有变更信号可挂的宿主。`win.blocks()` 追加一个内容块，并返回一个类型化句柄供你日后写入：
 
 ```rust
 let win = app.open("Inbox");
@@ -94,6 +94,10 @@ impl Todos {
 ```
 
 `set_rows`（以及 `ListHandle::set_all`）一步替换整个集合。优先用它，而不是 `clear_rows` 加一圈 `push_row`：它只取一次状态锁、只递增一次 `version`，所以 Agent 在同步途中读 `app://windows` 不可能撞见块被清空的那一刻。`set_projection` 就是同一个论证放大到整个窗口——这也正是为什么上面这套纪律只在「没人能替你调用」的地方才需要。
+
+::: warning 在 gpui 上够不着
+`PvWindow` 刻意不暴露 `blocks()`，所以这一节在 gpui 上根本编译不过——在那里，窗口是被描述的。如果你确有理由伸到这一层，`into_core()` 就是那道门；为什么是一道门而不是一片敞地，见[类型别名](./gpui-setup#类型别名)。
+:::
 
 ::: warning 字段是 upsert
 `FieldsHandle::set` 在标签未知时会追加一个字段，而不是报错。这让投影可以动态增长字段——但也意味着拼错标签会静默多出一个字段，而不是失败。
