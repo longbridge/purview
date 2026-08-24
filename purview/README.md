@@ -36,9 +36,10 @@ plumbing so you only describe your UI:
   closure + `on_ui` /
   `Ui::run`).
 - **Projection model**: `blocks` are a read-model of the real GUI. `app.open`
-  returns a `Window` you fill with initial values, maintain via typed block
-  handles on UI changes, and your action handlers trigger real operations (they
-  don't poke the projection directly).
+  returns a `Window`; keep it current either by describing it from your state
+  (`win.set_projection(..)`, wherever your host can signal a change) or through
+  typed block handles on UI changes (wherever it cannot). Action handlers
+  trigger real operations — they don't poke the projection directly.
 
 ## Quick start
 

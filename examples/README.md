@@ -111,7 +111,8 @@ The read side: data that changes on its own, with the projection following.
   `offset`/`total`, which is how a large collection stays agent-readable.
 - **An `async` handler** (`|| async move { … }`) that runs on tokio and therefore
   gets no `&mut App`; it captures a `PvUi` and hops back with
-  `ui.run(|app| …).await`.
+  `ui.run(|app| …).await?` — the `?` reports `action_timeout` if the app tore
+  down while the handler was off-thread.
 - `text` and `media` blocks, described alongside the table in one `Projection`.
 
 **Tools** — all on the `Dashboard` window:
