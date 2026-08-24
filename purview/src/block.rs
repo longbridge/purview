@@ -312,7 +312,8 @@ impl Block {
 
     /// Build a `media` block (read-side rich media: image / screenshot /
     /// chart). `url` may be `https://`, `file://`, or an inline
-    /// `data:<mime>;base64,…` URL; `alt` starts empty (set it via the handle).
+    /// `data:<mime>;base64,…` URL; `alt` starts empty — see
+    /// [`with_alt`](Self::with_alt).
     pub fn media(mime_type: impl Into<String>, url: impl Into<String>) -> Block {
         Block::Media {
             id: String::new(),
@@ -320,6 +321,20 @@ impl Block {
             url: url.into(),
             alt: None,
         }
+    }
+
+    /// Attach a text description to a `media` block — the semantic fallback for
+    /// an agent that cannot see the image.
+    ///
+    /// A no-op on any other kind of block, like every other operation the crate
+    /// offers against the wrong type. It exists as a builder step so that a
+    /// whole [`Projection`](crate::Projection) can be described in one
+    /// expression, alt text and all.
+    pub fn with_alt(mut self, alt: impl Into<String>) -> Block {
+        if let Block::Media { alt: slot, .. } = &mut self {
+            *slot = Some(alt.into());
+        }
+        self
     }
 
     /// The block's current id.
