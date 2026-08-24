@@ -93,7 +93,7 @@ impl Todos {
 }
 ```
 
-`set_rows` (and `ListHandle::set_all`) replaces a whole collection in one step. Prefer it over `clear_rows` plus a loop of `push_row`: it takes the state lock once and bumps `version` once, so an agent reading `app://windows` mid-sync cannot catch the block emptied. `set_projection` is that same argument applied to the whole window — which is why the discipline above is only needed where nothing can call it for you.
+`set_rows` (and `ListHandle::set_all`) replaces a whole collection in one step, and it is the *only* way to write one: a cell-at-a-time API would take the state lock per cell, bump `version` per cell, and leave an agent reading `app://windows` mid-sync a half-rebuilt block. `set_projection` is that same argument applied to the whole window — which is why the discipline above is only needed where nothing can call it for you.
 
 ::: warning Not reachable from gpui
 `PvWindow` deliberately does not expose `blocks()`, so none of this compiles on gpui — there, a window is described. If you have a reason to reach this layer anyway, `into_core()` is the door; see [Type aliases](./gpui-setup#type-aliases) for why it is a door rather than an open plain.
@@ -118,7 +118,7 @@ Projection::new().block(Block::table_truncated(
 ```
 
 ::: warning Patching a truncated block
-`push_row` does *not* adjust `total`. On a truncated block, restate it with `set_truncation` whenever the real count changes. Describing the window has no such trap: offset and total are part of the same description as the rows.
+`set_rows` does *not* adjust `total`. On a truncated block, restate it with `set_truncation` whenever the real count changes — two calls, and forgetting the second leaves the agent a wrong idea of how much it is not seeing. Describing the window has no such trap: offset and total are part of the same description as the rows.
 :::
 
 ## Sensitive values

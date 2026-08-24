@@ -209,8 +209,8 @@ pub use crate::{
     builder::{BoundHttp, GuiBridge, GuiBridgeBuilder, HttpBuilder, RunningBridge},
     error::{ActionError, ErrorCode, FieldError, ServeError},
     handle::{
-        ActionBuilder, ActionHandle, Actions, AppHandle, BlockHandle, BlockRef, Blocks,
-        FieldsHandle, ListHandle, MediaHandle, NoticeHandle, TableHandle, TextHandle, Window,
+        ActionBuilder, ActionHandle, Actions, AppHandle, BlockHandle, Blocks, FieldsHandle,
+        ListHandle, MediaHandle, NoticeHandle, TableHandle, TextHandle, Window,
     },
     projection::Projection,
     snapshot::{Outcome, WindowOut, WindowsSnapshot},

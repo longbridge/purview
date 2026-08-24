@@ -93,7 +93,7 @@ impl Todos {
 }
 ```
 
-`set_rows`（以及 `ListHandle::set_all`）一步替换整个集合。优先用它，而不是 `clear_rows` 加一圈 `push_row`：它只取一次状态锁、只递增一次 `version`，所以 Agent 在同步途中读 `app://windows` 不可能撞见块被清空的那一刻。`set_projection` 就是同一个论证放大到整个窗口——这也正是为什么上面这套纪律只在「没人能替你调用」的地方才需要。
+`set_rows`（以及 `ListHandle::set_all`）一步替换整个集合，而且它是写入集合的**唯一**方式：逐格写入的 API 会每格取一次锁、每格递增一次 `version`，还会让 Agent 在同步途中读到一个半成品的块。`set_projection` 就是同一个论证放大到整个窗口——这也正是为什么上面这套纪律只在「没人能替你调用」的地方才需要。
 
 ::: warning 在 gpui 上够不着
 `PvWindow` 刻意不暴露 `blocks()`，所以这一节在 gpui 上根本编译不过——在那里，窗口是被描述的。如果你确有理由伸到这一层，`into_core()` 就是那道门；为什么是一道门而不是一片敞地，见[类型别名](./gpui-setup#类型别名)。
@@ -118,7 +118,7 @@ Projection::new().block(Block::table_truncated(
 ```
 
 ::: warning 修补一个截断块
-`push_row` **不会**调整 `total`。在截断块上，真实数量每次变化时都要用 `set_truncation` 重新说明。描述整个窗口没有这个陷阱：offset 和 total 与行数据本来就在同一份描述里。
+`set_rows` **不会**调整 `total`。在截断块上，真实数量每次变化时都要用 `set_truncation` 重新说明——两次调用，而漏掉第二次会让 Agent 对「自己没看到多少」形成错误印象。描述整个窗口没有这个陷阱：offset 和 total 与行数据本来就在同一份描述里。
 :::
 
 ## 敏感值

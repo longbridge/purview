@@ -94,8 +94,6 @@ Projection::new()
     .enable("clear_done", self.items.iter().any(|t| t.done))
 ```
 
-`ActionHandle` 还提供 `set_title`、`set_description` 和 `remove`。
-
 ::: tip 这么做值得吗
 如果 Agent 看到的永远只有当前可调用的工具，它就不需要猜，也不会把一轮对话浪费在注定失败的动作上。
 :::

@@ -111,31 +111,16 @@ fn media_block_carries_source_and_alt() {
 }
 
 #[test]
-fn table_and_list_support_incremental_edits() {
+fn a_truncated_block_reports_its_window() {
     let (_bridge, app) = GuiBridge::headless().build();
     let win = app.open("Data");
     let table = win
         .blocks()
         .table(["Item", "Qty"], [["A", "1"], ["B", "2"]]);
-    table.set_cell(0, 1, "9");
-    table.remove_row(1);
     table.set_truncation(0, 500);
-    let list = win.blocks().list(["x", "y", "z"]);
-    list.set_item(0, "X");
-    list.remove_item(2);
 
     let json = serde_json::to_string(&app.snapshot()).unwrap();
-    assert!(json.contains("\"9\"")); // cell edited
-    assert!(!json.contains("\"B\"")); // row removed
-    assert!(json.contains("\"total\":500")); // truncation set
-    assert!(json.contains("\"X\"")); // item edited
-    assert!(!json.contains("\"z\"")); // item removed
-
-    table.clear_rows();
-    list.clear_items();
-    let json = serde_json::to_string(&app.snapshot()).unwrap();
-    assert!(!json.contains("\"9\""));
-    assert!(!json.contains("\"X\""));
+    assert!(json.contains("\"total\":500"));
 }
 
 #[test]
@@ -252,16 +237,15 @@ fn version_of(app: &purview::AppHandle) -> i64 {
 }
 
 #[test]
-fn fields_remove_and_sensitive_toggle() {
+fn a_sensitive_field_never_carries_its_plaintext() {
     let (_bridge, app) = GuiBridge::headless().build();
     let win = app.open("Form");
     let form = win
         .blocks()
         .fields([("Name", "Alice"), ("Token", "secret123")]);
     form.set_sensitive("Token", true);
-    form.remove_field("Name");
     let json = serde_json::to_string(&app.snapshot()).unwrap();
-    assert!(!json.contains("Alice")); // field removed
+    assert!(json.contains("Alice")); // the other field is untouched
     assert!(!json.contains("secret123")); // redacted, plaintext gone
     assert!(json.contains("••••••"));
     assert!(json.contains("\"sensitive\":true"));

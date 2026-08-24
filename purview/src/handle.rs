@@ -465,17 +465,6 @@ impl<Cx> Blocks<'_, Cx> {
     pub fn media(&self, mime_type: impl Into<String>, url: impl Into<String>) -> MediaHandle<Cx> {
         MediaHandle(self.win.add_block(Block::media(mime_type, url)))
     }
-
-    /// Remove every block (block ids are never reused). Idempotent. Combine
-    /// with the add methods to rebuild the window's content wholesale.
-    pub fn clear(&self) {
-        if let Some(inner) = self.win.inner.upgrade() {
-            inner.mutate(|st| match st.windows.get_mut(&*self.win.id) {
-                Some(w) => ((), w.clear_blocks()),
-                None => ((), false),
-            });
-        }
-    }
 }
 
 /// A window's actions, obtained from [`Window::actions`]. A transient borrowing
@@ -504,16 +493,6 @@ impl<Cx> Actions<'_, Cx> {
             input_schema: None,
             result_schema: None,
             _p: PhantomData,
-        }
-    }
-
-    /// Remove every action (triggers `tools/list_changed`). Idempotent.
-    pub fn clear(&self) {
-        if let Some(inner) = self.win.inner.upgrade() {
-            inner.mutate(|st| match st.windows.get_mut(&*self.win.id) {
-                Some(w) => ((), w.clear_actions()),
-                None => ((), false),
-            });
         }
     }
 }
@@ -673,37 +652,12 @@ impl<Cx> ActionHandle<Cx> {
     pub fn set_available(&self, available: bool) {
         self.edit(|a| replace_if_new(&mut a.available, available));
     }
-
-    /// Update this action's human-readable `title` (triggers
-    /// `tools/list_changed`).
-    pub fn set_title(&self, title: impl Into<String>) {
-        let title = title.into();
-        self.edit(|a| replace_if_new(&mut a.title, title));
-    }
-
-    /// Update this action's `description` (triggers `tools/list_changed`).
-    pub fn set_description(&self, description: impl Into<String>) {
-        let description = Some(description.into());
-        self.edit(|a| replace_if_new(&mut a.description, description));
-    }
-
-    /// Remove the action entirely.
-    pub fn remove(&self) {
-        if let Some(inner) = self.inner.upgrade() {
-            inner.mutate(|st| {
-                let changed = st
-                    .windows
-                    .get_mut(&*self.win)
-                    .is_some_and(|w| w.actions.shift_remove(&self.name).is_some());
-                ((), changed)
-            });
-        }
-    }
 }
 
-/// Define one typed block handle: the newtype over [`BlockRef`], its `Clone`,
-/// and the two methods every block handle shares. Its block-specific methods
-/// are written out in an ordinary `impl` below each invocation.
+/// Define one typed block handle: the newtype over [`BlockRef`] and its
+/// `Clone`. Its methods are written out in an ordinary `impl` below each
+/// invocation — a handle only ever writes to the block it names, so there is
+/// nothing every kind of handle shares.
 macro_rules! block_handle {
     ($(#[$attr:meta])* $name:ident) => {
         $(#[$attr])*
@@ -715,17 +669,6 @@ macro_rules! block_handle {
             }
         }
 
-        impl<Cx> $name<Cx> {
-            /// Convert into the type-erased [`BlockRef`].
-            pub fn into_block_ref(self) -> BlockRef<Cx> {
-                self.0
-            }
-
-            /// Remove this block.
-            pub fn remove(&self) {
-                self.0.remove();
-            }
-        }
     };
 }
 
@@ -734,7 +677,7 @@ macro_rules! block_handle {
 /// `Arc`/`Weak`, so cloning is refcount bumps with no allocation. Obtain one
 /// from any typed handle via `into_block_ref` to store blocks of different
 /// kinds uniformly and `replace`/`remove` them.
-pub struct BlockRef<Cx = ()> {
+pub(crate) struct BlockRef<Cx = ()> {
     window: Window<Cx>,
     block: Arc<str>,
 }
@@ -758,13 +701,8 @@ impl<Cx> BlockRef<Cx> {
 
     /// Replace the underlying block with a new one, keeping its id. The
     /// replacement may be a different block type.
-    pub fn replace(&self, block: Block) {
+    pub(crate) fn replace(&self, block: Block) {
         self.mutate(move |w, id| w.replace_block(id, block));
-    }
-
-    /// Remove the underlying block. Idempotent.
-    pub fn remove(&self) {
-        self.mutate(|w, id| w.remove_block(id));
     }
 }
 
@@ -800,11 +738,6 @@ impl<Cx> FieldsHandle<Cx> {
         self.0.mutate(move |w, id| w.set_field(id, label, value));
     }
 
-    /// Remove a single field by label.
-    pub fn remove_field(&self, label: &str) {
-        self.0.mutate(move |w, id| w.remove_field(id, label));
-    }
-
     /// Mark a field sensitive (redacting its value, §4.5) or clear the flag.
     /// Redaction is one-way: clearing it does not restore the plaintext, so set
     /// a fresh value with [`set`](Self::set) afterwards.
@@ -835,16 +768,6 @@ block_handle! {
 }
 
 impl<Cx> TableHandle<Cx> {
-    /// Append a row. Cells accept any `Serialize`.
-    pub fn push_row<R, Cell>(&self, cells: R)
-    where
-        R: IntoIterator<Item = Cell>,
-        Cell: Serialize,
-    {
-        let cells: Vec<Value> = cells.into_iter().map(to_value).collect();
-        self.0.mutate(move |w, id| w.push_row(id, cells));
-    }
-
     /// Replace every row at once (the columns are kept).
     ///
     /// Prefer this over [`clear_rows`](Self::clear_rows) plus a loop of
@@ -876,34 +799,6 @@ impl<Cx> TableHandle<Cx> {
         self.0.mutate(move |w, id| w.set_rows(id, rows));
     }
 
-    /// Replace a whole row by index (out-of-range is a no-op).
-    pub fn set_row<R, Cell>(&self, index: usize, cells: R)
-    where
-        R: IntoIterator<Item = Cell>,
-        Cell: Serialize,
-    {
-        let cells: Vec<Value> = cells.into_iter().map(to_value).collect();
-        self.0
-            .mutate(move |w, id| w.set_table_row(id, index, cells));
-    }
-
-    /// Set a single cell by row/column index (out-of-range is a no-op).
-    pub fn set_cell(&self, row: usize, col: usize, value: impl Serialize) {
-        let value = to_value(value);
-        self.0
-            .mutate(move |w, id| w.set_table_cell(id, row, col, value));
-    }
-
-    /// Remove a row by index (out-of-range is a no-op).
-    pub fn remove_row(&self, index: usize) {
-        self.0.mutate(move |w, id| w.remove_table_row(id, index));
-    }
-
-    /// Remove every row (keeps the columns).
-    pub fn clear_rows(&self) {
-        self.0.mutate(|w, id| w.clear_table_rows(id));
-    }
-
     /// Set the truncation window (§9): the rows shown start at `offset`, out of
     /// `total` rows overall.
     ///
@@ -923,12 +818,6 @@ block_handle! {
 }
 
 impl<Cx> ListHandle<Cx> {
-    /// Append an item. Items accept any `Serialize`.
-    pub fn push(&self, item: impl Serialize) {
-        let item = to_value(item);
-        self.0.mutate(move |w, id| w.push_item(id, item));
-    }
-
     /// Replace every item at once.
     ///
     /// Prefer this over [`clear_items`](Self::clear_items) plus a loop of
@@ -942,22 +831,6 @@ impl<Cx> ListHandle<Cx> {
     {
         let items: Vec<Value> = items.into_iter().map(to_value).collect();
         self.0.mutate(move |w, id| w.set_items(id, items));
-    }
-
-    /// Replace a single item by index (out-of-range is a no-op).
-    pub fn set_item(&self, index: usize, item: impl Serialize) {
-        let item = to_value(item);
-        self.0.mutate(move |w, id| w.set_list_item(id, index, item));
-    }
-
-    /// Remove an item by index (out-of-range is a no-op).
-    pub fn remove_item(&self, index: usize) {
-        self.0.mutate(move |w, id| w.remove_list_item(id, index));
-    }
-
-    /// Remove every item.
-    pub fn clear_items(&self) {
-        self.0.mutate(|w, id| w.clear_list_items(id));
     }
 
     /// Set the truncation window (§9): the items shown start at `offset`, out
@@ -1016,10 +889,5 @@ impl<Cx> MediaHandle<Cx> {
     pub fn set_alt(&self, alt: impl Into<String>) {
         let alt = alt.into();
         self.0.mutate(move |w, id| w.set_media_alt(id, Some(alt)));
-    }
-
-    /// Clear the `alt` description.
-    pub fn clear_alt(&self) {
-        self.0.mutate(|w, id| w.set_media_alt(id, None));
     }
 }

@@ -115,16 +115,6 @@ impl WindowState {
         changed
     }
 
-    /// Remove a block by id; returns whether it existed (bumps version).
-    pub(crate) fn remove_block(&mut self, id: &str) -> bool {
-        let Some(i) = self.block_index(id) else {
-            return false;
-        };
-        self.blocks.remove(i);
-        self.version += 1;
-        true
-    }
-
     /// Set a single field's value inside a `fields` block, addressed by label.
     /// Returns whether anything changed (skips version bump when equal).
     pub(crate) fn set_field(&mut self, block_id: &str, label: &str, value: Value) -> bool {
@@ -166,17 +156,6 @@ impl WindowState {
         })
     }
 
-    /// Append a row to a `table` block.
-    pub(crate) fn push_row(&mut self, block_id: &str, cells: Vec<Value>) -> bool {
-        self.edit(block_id, |b| {
-            let Block::Table { rows, .. } = b else {
-                return false;
-            };
-            rows.push(cells);
-            true
-        })
-    }
-
     /// Replace every row of a `table` block at once (keeps its columns).
     pub(crate) fn set_rows(&mut self, block_id: &str, new_rows: Vec<Vec<Value>>) -> bool {
         self.edit(block_id, |b| {
@@ -184,17 +163,6 @@ impl WindowState {
                 return false;
             };
             replace_if_new(rows, new_rows)
-        })
-    }
-
-    /// Push an item onto a `list` block.
-    pub(crate) fn push_item(&mut self, block_id: &str, item: Value) -> bool {
-        self.edit(block_id, |b| {
-            let Block::List { items, .. } = b else {
-                return false;
-            };
-            items.push(item);
-            true
         })
     }
 
@@ -206,59 +174,6 @@ impl WindowState {
             };
             replace_if_new(items, new_items)
         })
-    }
-
-    /// Replace a whole row of a `table` block (out-of-range is a no-op).
-    pub(crate) fn set_table_row(
-        &mut self,
-        block_id: &str,
-        index: usize,
-        cells: Vec<Value>,
-    ) -> bool {
-        self.edit(block_id, |b| {
-            let Block::Table { rows, .. } = b else {
-                return false;
-            };
-            rows.get_mut(index)
-                .is_some_and(|row| replace_if_new(row, cells))
-        })
-    }
-
-    /// Set a single cell of a `table` block (out-of-range is a no-op).
-    pub(crate) fn set_table_cell(
-        &mut self,
-        block_id: &str,
-        row: usize,
-        col: usize,
-        value: Value,
-    ) -> bool {
-        self.edit(block_id, |b| {
-            let Block::Table { rows, .. } = b else {
-                return false;
-            };
-            rows.get_mut(row)
-                .and_then(|r| r.get_mut(col))
-                .is_some_and(|cell| replace_if_new(cell, value))
-        })
-    }
-
-    /// Remove a row of a `table` block by index (out-of-range is a no-op).
-    pub(crate) fn remove_table_row(&mut self, block_id: &str, index: usize) -> bool {
-        self.edit(block_id, |b| {
-            let Block::Table { rows, .. } = b else {
-                return false;
-            };
-            if index >= rows.len() {
-                return false;
-            }
-            rows.remove(index);
-            true
-        })
-    }
-
-    /// Remove every row of a `table` block (keeps its columns).
-    pub(crate) fn clear_table_rows(&mut self, block_id: &str) -> bool {
-        self.set_rows(block_id, Vec::new())
     }
 
     /// Set the truncation window (§9) of a `table` block.
@@ -276,37 +191,6 @@ impl WindowState {
         })
     }
 
-    /// Replace a single item of a `list` block (out-of-range is a no-op).
-    pub(crate) fn set_list_item(&mut self, block_id: &str, index: usize, item: Value) -> bool {
-        self.edit(block_id, |b| {
-            let Block::List { items, .. } = b else {
-                return false;
-            };
-            items
-                .get_mut(index)
-                .is_some_and(|slot| replace_if_new(slot, item))
-        })
-    }
-
-    /// Remove an item of a `list` block by index (out-of-range is a no-op).
-    pub(crate) fn remove_list_item(&mut self, block_id: &str, index: usize) -> bool {
-        self.edit(block_id, |b| {
-            let Block::List { items, .. } = b else {
-                return false;
-            };
-            if index >= items.len() {
-                return false;
-            }
-            items.remove(index);
-            true
-        })
-    }
-
-    /// Remove every item of a `list` block.
-    pub(crate) fn clear_list_items(&mut self, block_id: &str) -> bool {
-        self.set_items(block_id, Vec::new())
-    }
-
     /// Set the truncation window (§9) of a `list` block.
     pub(crate) fn set_list_truncation(&mut self, block_id: &str, offset: u64, total: u64) -> bool {
         self.edit(block_id, |b| {
@@ -319,20 +203,6 @@ impl WindowState {
                 return false;
             };
             replace_if_new(o, Some(offset)) | replace_if_new(t, Some(total))
-        })
-    }
-
-    /// Remove a single field of a `fields` block by label.
-    pub(crate) fn remove_field(&mut self, block_id: &str, label: &str) -> bool {
-        self.edit(block_id, |b| {
-            let Block::Fields { items, .. } = b else {
-                return false;
-            };
-            let Some(pos) = items.iter().position(|f| f.label == label) else {
-                return false;
-            };
-            items.remove(pos);
-            true
         })
     }
 
@@ -443,22 +313,6 @@ impl WindowState {
             self.version += 1;
         }
         changed
-    }
-
-    /// Remove every block. Block ids are still never reused (the sequence
-    /// counter is not reset). Returns whether anything changed.
-    pub(crate) fn clear_blocks(&mut self) -> bool {
-        self.set_blocks(Vec::new())
-    }
-
-    /// Remove every action. Returns whether anything changed.
-    pub(crate) fn clear_actions(&mut self) -> bool {
-        if self.actions.is_empty() {
-            return false;
-        }
-        self.actions.clear();
-        self.version += 1;
-        true
     }
 
     fn to_out(&self, id: &str) -> WindowOut {

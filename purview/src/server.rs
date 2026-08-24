@@ -429,8 +429,8 @@ mod tests {
         let w = app.open("Data");
         let table = w.blocks().table(["Item", "Qty"], [["A", "2"]]);
         let list = w.blocks().list(["first"]);
-        table.push_row(["B", "3"]);
-        list.push("second");
+        table.set_rows([["A", "2"], ["B", "3"]]);
+        list.set_all(["first", "second"]);
         let json = serde_json::to_string(&app.snapshot()).unwrap();
         assert!(json.contains("\"B\""));
         assert!(json.contains("second"));
