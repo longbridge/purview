@@ -24,9 +24,10 @@ use crate::{
         empty_object_schema, inject_expected_version, schema_object,
     },
     block::{Block, Field, Severity, to_value},
+    macros::{clone_by_field, copy_view},
     notify::Broadcaster,
     snapshot::WindowsSnapshot,
-    state::{AppState, WindowState},
+    state::{AppState, WindowState, replace_if_new},
     ui::Ui,
 };
 
@@ -77,14 +78,7 @@ pub struct AppHandle<Cx = ()> {
     inner: Weak<Core<Cx>>,
 }
 
-// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
-impl<Cx> Clone for AppHandle<Cx> {
-    fn clone(&self) -> Self {
-        AppHandle {
-            inner: self.inner.clone(),
-        }
-    }
-}
+clone_by_field!(AppHandle { inner });
 
 impl<Cx> AppHandle<Cx> {
     pub(crate) fn new(inner: &Arc<Core<Cx>>) -> Self {
@@ -197,15 +191,7 @@ pub struct Window<Cx = ()> {
     inner: Weak<Core<Cx>>,
 }
 
-// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
-impl<Cx> Clone for Window<Cx> {
-    fn clone(&self) -> Self {
-        Window {
-            id: self.id.clone(),
-            inner: self.inner.clone(),
-        }
-    }
-}
+clone_by_field!(Window { id, inner });
 
 impl<Cx> Window<Cx> {
     /// The window's `winId` (name-safe; consistent across every interface).
@@ -313,14 +299,7 @@ pub struct Blocks<'a, Cx = ()> {
     win: &'a Window<Cx>,
 }
 
-// Manual `Clone`/`Copy`: the view only holds a shared reference, so it is
-// `Copy` for any `Cx`; deriving would spuriously require `Cx: Clone`/`Copy`.
-impl<Cx> Clone for Blocks<'_, Cx> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-impl<Cx> Copy for Blocks<'_, Cx> {}
+copy_view!(Blocks);
 
 impl<Cx> Blocks<'_, Cx> {
     /// Add a `fields` block; returns its handle.
@@ -445,14 +424,7 @@ pub struct Actions<'a, Cx = ()> {
     win: &'a Window<Cx>,
 }
 
-// Manual `Clone`/`Copy`: the view only holds a shared reference, so it is
-// `Copy` for any `Cx`; deriving would spuriously require `Cx: Clone`/`Copy`.
-impl<Cx> Clone for Actions<'_, Cx> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-impl<Cx> Copy for Actions<'_, Cx> {}
+copy_view!(Actions);
 
 impl<Cx> Actions<'_, Cx> {
     /// Start defining a window-level action. Finish with [`ActionBuilder::on`].
@@ -617,77 +589,41 @@ pub struct ActionHandle<Cx = ()> {
     inner: Weak<Core<Cx>>,
 }
 
-// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
-impl<Cx> Clone for ActionHandle<Cx> {
-    fn clone(&self) -> Self {
-        ActionHandle {
-            win: self.win.clone(),
-            name: self.name.clone(),
-            inner: self.inner.clone(),
-        }
-    }
-}
+clone_by_field!(ActionHandle { win, name, inner });
 
 impl<Cx> ActionHandle<Cx> {
-    /// Show or hide this action in `tools/list` (triggers
-    /// `tools/list_changed`).
-    pub fn set_available(&self, available: bool) {
+    /// Run `f` against this action's spec, notifying when it reports a change.
+    /// A window or action that is gone is a no-op.
+    fn edit(&self, f: impl FnOnce(&mut ActionSpec) -> bool) {
         if let Some(inner) = self.inner.upgrade() {
             inner.mutate(|st| {
                 let changed = st
                     .windows
                     .get_mut(&*self.win)
                     .and_then(|w| w.actions.get_mut(&self.name))
-                    .map(|a| {
-                        let changed = a.available != available;
-                        a.available = available;
-                        changed
-                    })
-                    .unwrap_or(false);
+                    .is_some_and(f);
                 ((), changed)
             });
         }
+    }
+
+    /// Show or hide this action in `tools/list` (triggers
+    /// `tools/list_changed`).
+    pub fn set_available(&self, available: bool) {
+        self.edit(|a| replace_if_new(&mut a.available, available));
     }
 
     /// Update this action's human-readable `title` (triggers
     /// `tools/list_changed`).
     pub fn set_title(&self, title: impl Into<String>) {
         let title = title.into();
-        if let Some(inner) = self.inner.upgrade() {
-            inner.mutate(|st| {
-                let changed = st
-                    .windows
-                    .get_mut(&*self.win)
-                    .and_then(|w| w.actions.get_mut(&self.name))
-                    .map(|a| {
-                        let changed = a.title != title;
-                        a.title = title;
-                        changed
-                    })
-                    .unwrap_or(false);
-                ((), changed)
-            });
-        }
+        self.edit(|a| replace_if_new(&mut a.title, title));
     }
 
     /// Update this action's `description` (triggers `tools/list_changed`).
     pub fn set_description(&self, description: impl Into<String>) {
         let description = Some(description.into());
-        if let Some(inner) = self.inner.upgrade() {
-            inner.mutate(|st| {
-                let changed = st
-                    .windows
-                    .get_mut(&*self.win)
-                    .and_then(|w| w.actions.get_mut(&self.name))
-                    .map(|a| {
-                        let changed = a.description != description;
-                        a.description = description;
-                        changed
-                    })
-                    .unwrap_or(false);
-                ((), changed)
-            });
-        }
+        self.edit(|a| replace_if_new(&mut a.description, description));
     }
 
     /// Remove the action entirely.
@@ -697,12 +633,39 @@ impl<Cx> ActionHandle<Cx> {
                 let changed = st
                     .windows
                     .get_mut(&*self.win)
-                    .map(|w| w.actions.shift_remove(&self.name).is_some())
-                    .unwrap_or(false);
+                    .is_some_and(|w| w.actions.shift_remove(&self.name).is_some());
                 ((), changed)
             });
         }
     }
+}
+
+/// Define one typed block handle: the newtype over [`BlockRef`], its `Clone`,
+/// and the two methods every block handle shares. Its block-specific methods
+/// are written out in an ordinary `impl` below each invocation.
+macro_rules! block_handle {
+    ($(#[$attr:meta])* $name:ident) => {
+        $(#[$attr])*
+        pub struct $name<Cx = ()>(BlockRef<Cx>);
+
+        impl<Cx> Clone for $name<Cx> {
+            fn clone(&self) -> Self {
+                $name(self.0.clone())
+            }
+        }
+
+        impl<Cx> $name<Cx> {
+            /// Convert into the type-erased [`BlockRef`].
+            pub fn into_block_ref(self) -> BlockRef<Cx> {
+                self.0
+            }
+
+            /// Remove this block.
+            pub fn remove(&self) {
+                self.0.remove();
+            }
+        }
+    };
 }
 
 /// A type-erased handle to one block, shared by every typed block handle. Holds
@@ -715,15 +678,7 @@ pub struct BlockRef<Cx = ()> {
     block: Arc<str>,
 }
 
-// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
-impl<Cx> Clone for BlockRef<Cx> {
-    fn clone(&self) -> Self {
-        BlockRef {
-            window: self.window.clone(),
-            block: self.block.clone(),
-        }
-    }
-}
+clone_by_field!(BlockRef { window, block });
 
 impl<Cx> BlockRef<Cx> {
     /// Run `f` against this block's window, passing the block id (borrowed, no
@@ -752,15 +707,10 @@ impl<Cx> BlockRef<Cx> {
     }
 }
 
-/// Handle to a `fields` block. `Cx` is the host main-thread context (`()` by
-/// default).
-pub struct FieldsHandle<Cx = ()>(BlockRef<Cx>);
-
-// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
-impl<Cx> Clone for FieldsHandle<Cx> {
-    fn clone(&self) -> Self {
-        FieldsHandle(self.0.clone())
-    }
+block_handle! {
+    /// Handle to a `fields` block. `Cx` is the host main-thread context (`()` by
+    /// default).
+    FieldsHandle
 }
 
 impl<Cx> FieldsHandle<Cx> {
@@ -801,27 +751,12 @@ impl<Cx> FieldsHandle<Cx> {
         self.0
             .mutate(move |w, id| w.set_field_sensitive(id, label, sensitive));
     }
-
-    /// Convert into the type-erased [`BlockRef`].
-    pub fn into_block_ref(self) -> BlockRef<Cx> {
-        self.0
-    }
-
-    /// Remove this block.
-    pub fn remove(&self) {
-        self.0.remove();
-    }
 }
 
-/// Handle to a `notice` block. `Cx` is the host main-thread context (`()` by
-/// default).
-pub struct NoticeHandle<Cx = ()>(BlockRef<Cx>);
-
-// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
-impl<Cx> Clone for NoticeHandle<Cx> {
-    fn clone(&self) -> Self {
-        NoticeHandle(self.0.clone())
-    }
+block_handle! {
+    /// Handle to a `notice` block. `Cx` is the host main-thread context (`()` by
+    /// default).
+    NoticeHandle
 }
 
 impl<Cx> NoticeHandle<Cx> {
@@ -830,27 +765,12 @@ impl<Cx> NoticeHandle<Cx> {
         let text = text.into();
         self.0.mutate(move |w, id| w.set_notice(id, severity, text));
     }
-
-    /// Convert into the type-erased [`BlockRef`].
-    pub fn into_block_ref(self) -> BlockRef<Cx> {
-        self.0
-    }
-
-    /// Remove this block.
-    pub fn remove(&self) {
-        self.0.remove();
-    }
 }
 
-/// Handle to a `table` block. `Cx` is the host main-thread context (`()` by
-/// default).
-pub struct TableHandle<Cx = ()>(BlockRef<Cx>);
-
-// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
-impl<Cx> Clone for TableHandle<Cx> {
-    fn clone(&self) -> Self {
-        TableHandle(self.0.clone())
-    }
+block_handle! {
+    /// Handle to a `table` block. `Cx` is the host main-thread context (`()` by
+    /// default).
+    TableHandle
 }
 
 impl<Cx> TableHandle<Cx> {
@@ -902,27 +822,12 @@ impl<Cx> TableHandle<Cx> {
         self.0
             .mutate(move |w, id| w.set_table_truncation(id, offset, total));
     }
-
-    /// Convert into the type-erased [`BlockRef`].
-    pub fn into_block_ref(self) -> BlockRef<Cx> {
-        self.0
-    }
-
-    /// Remove this block.
-    pub fn remove(&self) {
-        self.0.remove();
-    }
 }
 
-/// Handle to a `list` block. `Cx` is the host main-thread context (`()` by
-/// default).
-pub struct ListHandle<Cx = ()>(BlockRef<Cx>);
-
-// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
-impl<Cx> Clone for ListHandle<Cx> {
-    fn clone(&self) -> Self {
-        ListHandle(self.0.clone())
-    }
+block_handle! {
+    /// Handle to a `list` block. `Cx` is the host main-thread context (`()` by
+    /// default).
+    ListHandle
 }
 
 impl<Cx> ListHandle<Cx> {
@@ -958,27 +863,12 @@ impl<Cx> ListHandle<Cx> {
         self.0
             .mutate(move |w, id| w.set_list_truncation(id, offset, total));
     }
-
-    /// Convert into the type-erased [`BlockRef`].
-    pub fn into_block_ref(self) -> BlockRef<Cx> {
-        self.0
-    }
-
-    /// Remove this block.
-    pub fn remove(&self) {
-        self.0.remove();
-    }
 }
 
-/// Handle to a `text` block. `Cx` is the host main-thread context (`()` by
-/// default).
-pub struct TextHandle<Cx = ()>(BlockRef<Cx>);
-
-// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
-impl<Cx> Clone for TextHandle<Cx> {
-    fn clone(&self) -> Self {
-        TextHandle(self.0.clone())
-    }
+block_handle! {
+    /// Handle to a `text` block. `Cx` is the host main-thread context (`()` by
+    /// default).
+    TextHandle
 }
 
 impl<Cx> TextHandle<Cx> {
@@ -987,27 +877,12 @@ impl<Cx> TextHandle<Cx> {
         let new = Block::text(text);
         self.0.mutate(move |w, id| w.replace_block(id, new));
     }
-
-    /// Convert into the type-erased [`BlockRef`].
-    pub fn into_block_ref(self) -> BlockRef<Cx> {
-        self.0
-    }
-
-    /// Remove this block.
-    pub fn remove(&self) {
-        self.0.remove();
-    }
 }
 
-/// Generic block handle (for `custom`/dynamic blocks). `Cx` is the host
-/// main-thread context (`()` by default).
-pub struct BlockHandle<Cx = ()>(BlockRef<Cx>);
-
-// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
-impl<Cx> Clone for BlockHandle<Cx> {
-    fn clone(&self) -> Self {
-        BlockHandle(self.0.clone())
-    }
+block_handle! {
+    /// Generic block handle (for `custom`/dynamic blocks). `Cx` is the host
+    /// main-thread context (`()` by default).
+    BlockHandle
 }
 
 impl<Cx> BlockHandle<Cx> {
@@ -1015,27 +890,12 @@ impl<Cx> BlockHandle<Cx> {
     pub fn replace(&self, block: Block) {
         self.0.replace(block);
     }
-
-    /// Convert into the type-erased [`BlockRef`].
-    pub fn into_block_ref(self) -> BlockRef<Cx> {
-        self.0
-    }
-
-    /// Remove this block.
-    pub fn remove(&self) {
-        self.0.remove();
-    }
 }
 
-/// Handle to a `media` block. `Cx` is the host main-thread context (`()` by
-/// default).
-pub struct MediaHandle<Cx = ()>(BlockRef<Cx>);
-
-// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
-impl<Cx> Clone for MediaHandle<Cx> {
-    fn clone(&self) -> Self {
-        MediaHandle(self.0.clone())
-    }
+block_handle! {
+    /// Handle to a `media` block. `Cx` is the host main-thread context (`()` by
+    /// default).
+    MediaHandle
 }
 
 impl<Cx> MediaHandle<Cx> {
@@ -1054,15 +914,5 @@ impl<Cx> MediaHandle<Cx> {
     /// Clear the `alt` description.
     pub fn clear_alt(&self) {
         self.0.mutate(|w, id| w.set_media_alt(id, None));
-    }
-
-    /// Convert into the type-erased [`BlockRef`].
-    pub fn into_block_ref(self) -> BlockRef<Cx> {
-        self.0
-    }
-
-    /// Remove this block.
-    pub fn remove(&self) {
-        self.0.remove();
     }
 }

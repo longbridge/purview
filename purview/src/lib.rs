@@ -195,6 +195,7 @@ mod block;
 mod builder;
 mod error;
 mod handle;
+mod macros;
 mod notify;
 mod server;
 mod snapshot;

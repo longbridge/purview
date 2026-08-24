@@ -19,6 +19,7 @@ use crate::{
     action::Annotations,
     error::ActionError,
     handle::{Core, OPENED},
+    macros::clone_by_field,
     notify::WINDOWS_URI,
     snapshot::Outcome,
 };
@@ -31,14 +32,7 @@ pub(crate) struct GuiBridgeServer<Cx = ()> {
     pub inner: Arc<Core<Cx>>,
 }
 
-// Manual `Clone`: deriving would spuriously require `Cx: Clone`.
-impl<Cx> Clone for GuiBridgeServer<Cx> {
-    fn clone(&self) -> Self {
-        GuiBridgeServer {
-            inner: self.inner.clone(),
-        }
-    }
-}
+clone_by_field!(GuiBridgeServer { inner });
 
 impl<Cx> GuiBridgeServer<Cx> {
     /// Resolve and invoke an action, returning the protocol-level outcome. The

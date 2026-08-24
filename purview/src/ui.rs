@@ -14,6 +14,8 @@ use std::sync::Arc;
 
 use tokio::sync::oneshot;
 
+use crate::macros::clone_by_field;
+
 /// Type of the registered main-thread post closure: it enqueues `task` onto the
 /// main-thread queue (returning `()`). `task` is handed the host context
 /// `&mut Cx` when it runs on the main thread.
@@ -28,15 +30,7 @@ pub struct Ui<Cx = ()> {
     post: UiPost<Cx>,
 }
 
-// Manual `Clone`: deriving would spuriously require `Cx: Clone`, but `post` is
-// an `Arc` and cloning is always a refcount bump.
-impl<Cx> Clone for Ui<Cx> {
-    fn clone(&self) -> Self {
-        Ui {
-            post: self.post.clone(),
-        }
-    }
-}
+clone_by_field!(Ui { post });
 
 impl<Cx> Ui<Cx> {
     pub(crate) fn new(post: UiPost<Cx>) -> Self {

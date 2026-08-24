@@ -13,6 +13,22 @@ use crate::{
     snapshot::{WindowOut, WindowsSnapshot},
 };
 
+/// Assign `value` to `slot`, reporting whether that was an actual change.
+///
+/// The block mutators are built from this: it is what makes "an equal write is
+/// a no-op" (and so bumps no version, and notifies nobody) a property of one
+/// function rather than a rule each mutator restates.
+pub(crate) fn replace_if_new<T>(slot: &mut T, value: T) -> bool
+where
+    T: PartialEq,
+{
+    if *slot == value {
+        return false;
+    }
+    *slot = value;
+    true
+}
+
 /// One available action's listed metadata, compared to detect
 /// `tools/list_changed` (name, title, and description all appear in
 /// `tools/list`).
@@ -74,95 +90,96 @@ impl WindowState {
         self.blocks.iter().position(|b| b.id() == id)
     }
 
+    /// Run `f` against the block with this id, bumping `version` when it
+    /// reports a change.
+    ///
+    /// Every block mutator goes through here, so "an unknown id is a no-op, a
+    /// real change bumps the version, an equal write does not" is stated once
+    /// rather than once per mutator. `f` returns whether it changed anything;
+    /// it reports `false` for a block of the wrong type, which is how a handle
+    /// whose block has since been replaced by another kind stays harmless.
+    fn edit(&mut self, block_id: &str, f: impl FnOnce(&mut Block) -> bool) -> bool {
+        let Some(i) = self.block_index(block_id) else {
+            return false;
+        };
+        let changed = f(&mut self.blocks[i]);
+        if changed {
+            self.version += 1;
+        }
+        changed
+    }
+
     /// Remove a block by id; returns whether it existed (bumps version).
     pub(crate) fn remove_block(&mut self, id: &str) -> bool {
-        if let Some(i) = self.block_index(id) {
-            self.blocks.remove(i);
-            self.version += 1;
-            true
-        } else {
-            false
-        }
+        let Some(i) = self.block_index(id) else {
+            return false;
+        };
+        self.blocks.remove(i);
+        self.version += 1;
+        true
     }
 
     /// Set a single field's value inside a `fields` block, addressed by label.
     /// Returns whether anything changed (skips version bump when equal).
     pub(crate) fn set_field(&mut self, block_id: &str, label: &str, value: Value) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::Fields { items, .. } = &mut self.blocks[i] {
-            if let Some(field) = items.iter_mut().find(|f| f.label == label) {
-                if field.sensitive == Some(true) {
-                    // Sensitive fields keep their redacted display; never store
-                    // the plaintext.
-                    return false;
+        self.edit(block_id, |b| {
+            let Block::Fields { items, .. } = b else {
+                return false;
+            };
+            match items.iter_mut().find(|f| f.label == label) {
+                // Sensitive fields keep their redacted display; never store the
+                // plaintext.
+                Some(field) if field.sensitive == Some(true) => false,
+                Some(field) => replace_if_new(&mut field.value, value),
+                // Label not present: append a new field.
+                None => {
+                    items.push(Field {
+                        label: label.to_string(),
+                        value,
+                        sensitive: None,
+                    });
+                    true
                 }
-                if field.value == value {
-                    return false;
-                }
-                field.value = value;
-                self.version += 1;
-                return true;
             }
-            // Label not present: append a new field.
-            items.push(Field {
-                label: label.to_string(),
-                value,
-                sensitive: None,
-            });
-            self.version += 1;
-            return true;
-        }
-        false
+        })
     }
 
     /// Set a `notice` block's severity and text.
     pub(crate) fn set_notice(&mut self, block_id: &str, severity: Severity, text: String) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::Notice {
-            severity: s,
-            text: t,
-            ..
-        } = &mut self.blocks[i]
-        {
-            if *s == severity && *t == text {
+        self.edit(block_id, |b| {
+            let Block::Notice {
+                severity: s,
+                text: t,
+                ..
+            } = b
+            else {
                 return false;
-            }
-            *s = severity;
-            *t = text;
-            self.version += 1;
-            return true;
-        }
-        false
+            };
+            // Non-short-circuiting `|`: both writes must land.
+            replace_if_new(s, severity) | replace_if_new(t, text)
+        })
     }
 
     /// Append a row to a `table` block.
     pub(crate) fn push_row(&mut self, block_id: &str, cells: Vec<Value>) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::Table { rows, .. } = &mut self.blocks[i] {
+        self.edit(block_id, |b| {
+            let Block::Table { rows, .. } = b else {
+                return false;
+            };
             rows.push(cells);
-            self.version += 1;
-            return true;
-        }
-        false
+            true
+        })
     }
 
     /// Push an item onto a `list` block.
     pub(crate) fn push_item(&mut self, block_id: &str, item: Value) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::List { items, .. } = &mut self.blocks[i] {
+        self.edit(block_id, |b| {
+            let Block::List { items, .. } = b else {
+                return false;
+            };
             items.push(item);
-            self.version += 1;
-            return true;
-        }
-        false
+            true
+        })
     }
 
     /// Replace a whole row of a `table` block (out-of-range is a no-op).
@@ -172,20 +189,13 @@ impl WindowState {
         index: usize,
         cells: Vec<Value>,
     ) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::Table { rows, .. } = &mut self.blocks[i]
-            && let Some(row) = rows.get_mut(index)
-        {
-            if *row == cells {
+        self.edit(block_id, |b| {
+            let Block::Table { rows, .. } = b else {
                 return false;
-            }
-            *row = cells;
-            self.version += 1;
-            return true;
-        }
-        false
+            };
+            rows.get_mut(index)
+                .is_some_and(|row| replace_if_new(row, cells))
+        })
     }
 
     /// Set a single cell of a `table` block (out-of-range is a no-op).
@@ -196,157 +206,118 @@ impl WindowState {
         col: usize,
         value: Value,
     ) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::Table { rows, .. } = &mut self.blocks[i]
-            && let Some(cell) = rows.get_mut(row).and_then(|r| r.get_mut(col))
-        {
-            if *cell == value {
+        self.edit(block_id, |b| {
+            let Block::Table { rows, .. } = b else {
                 return false;
-            }
-            *cell = value;
-            self.version += 1;
-            return true;
-        }
-        false
+            };
+            rows.get_mut(row)
+                .and_then(|r| r.get_mut(col))
+                .is_some_and(|cell| replace_if_new(cell, value))
+        })
     }
 
     /// Remove a row of a `table` block by index (out-of-range is a no-op).
     pub(crate) fn remove_table_row(&mut self, block_id: &str, index: usize) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::Table { rows, .. } = &mut self.blocks[i]
-            && index < rows.len()
-        {
+        self.edit(block_id, |b| {
+            let Block::Table { rows, .. } = b else {
+                return false;
+            };
+            if index >= rows.len() {
+                return false;
+            }
             rows.remove(index);
-            self.version += 1;
-            return true;
-        }
-        false
+            true
+        })
     }
 
     /// Remove every row of a `table` block (keeps its columns).
     pub(crate) fn clear_table_rows(&mut self, block_id: &str) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::Table { rows, .. } = &mut self.blocks[i]
-            && !rows.is_empty()
-        {
-            rows.clear();
-            self.version += 1;
-            return true;
-        }
-        false
+        self.edit(block_id, |b| {
+            let Block::Table { rows, .. } = b else {
+                return false;
+            };
+            replace_if_new(rows, Vec::new())
+        })
     }
 
     /// Set the truncation window (§9) of a `table` block.
     pub(crate) fn set_table_truncation(&mut self, block_id: &str, offset: u64, total: u64) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::Table {
-            offset: o,
-            total: t,
-            ..
-        } = &mut self.blocks[i]
-        {
-            if *o == Some(offset) && *t == Some(total) {
+        self.edit(block_id, |b| {
+            let Block::Table {
+                offset: o,
+                total: t,
+                ..
+            } = b
+            else {
                 return false;
-            }
-            *o = Some(offset);
-            *t = Some(total);
-            self.version += 1;
-            return true;
-        }
-        false
+            };
+            replace_if_new(o, Some(offset)) | replace_if_new(t, Some(total))
+        })
     }
 
     /// Replace a single item of a `list` block (out-of-range is a no-op).
     pub(crate) fn set_list_item(&mut self, block_id: &str, index: usize, item: Value) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::List { items, .. } = &mut self.blocks[i]
-            && let Some(slot) = items.get_mut(index)
-        {
-            if *slot == item {
+        self.edit(block_id, |b| {
+            let Block::List { items, .. } = b else {
                 return false;
-            }
-            *slot = item;
-            self.version += 1;
-            return true;
-        }
-        false
+            };
+            items
+                .get_mut(index)
+                .is_some_and(|slot| replace_if_new(slot, item))
+        })
     }
 
     /// Remove an item of a `list` block by index (out-of-range is a no-op).
     pub(crate) fn remove_list_item(&mut self, block_id: &str, index: usize) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::List { items, .. } = &mut self.blocks[i]
-            && index < items.len()
-        {
+        self.edit(block_id, |b| {
+            let Block::List { items, .. } = b else {
+                return false;
+            };
+            if index >= items.len() {
+                return false;
+            }
             items.remove(index);
-            self.version += 1;
-            return true;
-        }
-        false
+            true
+        })
     }
 
     /// Remove every item of a `list` block.
     pub(crate) fn clear_list_items(&mut self, block_id: &str) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::List { items, .. } = &mut self.blocks[i]
-            && !items.is_empty()
-        {
-            items.clear();
-            self.version += 1;
-            return true;
-        }
-        false
+        self.edit(block_id, |b| {
+            let Block::List { items, .. } = b else {
+                return false;
+            };
+            replace_if_new(items, Vec::new())
+        })
     }
 
     /// Set the truncation window (§9) of a `list` block.
     pub(crate) fn set_list_truncation(&mut self, block_id: &str, offset: u64, total: u64) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::List {
-            offset: o,
-            total: t,
-            ..
-        } = &mut self.blocks[i]
-        {
-            if *o == Some(offset) && *t == Some(total) {
+        self.edit(block_id, |b| {
+            let Block::List {
+                offset: o,
+                total: t,
+                ..
+            } = b
+            else {
                 return false;
-            }
-            *o = Some(offset);
-            *t = Some(total);
-            self.version += 1;
-            return true;
-        }
-        false
+            };
+            replace_if_new(o, Some(offset)) | replace_if_new(t, Some(total))
+        })
     }
 
     /// Remove a single field of a `fields` block by label.
     pub(crate) fn remove_field(&mut self, block_id: &str, label: &str) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::Fields { items, .. } = &mut self.blocks[i]
-            && let Some(pos) = items.iter().position(|f| f.label == label)
-        {
+        self.edit(block_id, |b| {
+            let Block::Fields { items, .. } = b else {
+                return false;
+            };
+            let Some(pos) = items.iter().position(|f| f.label == label) else {
+                return false;
+            };
             items.remove(pos);
-            self.version += 1;
-            return true;
-        }
-        false
+            true
+        })
     }
 
     /// Mark a field sensitive (redacting its value, §4.5) or clear the flag.
@@ -357,88 +328,61 @@ impl WindowState {
         label: &str,
         sensitive: bool,
     ) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::Fields { items, .. } = &mut self.blocks[i]
-            && let Some(field) = items.iter_mut().find(|f| f.label == label)
-        {
-            if sensitive {
-                let masked = Value::String("••••••".into());
-                if field.sensitive == Some(true) && field.value == masked {
-                    return false;
-                }
-                field.sensitive = Some(true);
-                field.value = masked;
-                self.version += 1;
-                return true;
-            }
-            if field.sensitive.is_none() {
+        self.edit(block_id, |b| {
+            let Block::Fields { items, .. } = b else {
                 return false;
+            };
+            let Some(field) = items.iter_mut().find(|f| f.label == label) else {
+                return false;
+            };
+            if !sensitive {
+                return replace_if_new(&mut field.sensitive, None);
             }
-            field.sensitive = None;
-            self.version += 1;
-            return true;
-        }
-        false
+            replace_if_new(&mut field.sensitive, Some(true))
+                | replace_if_new(&mut field.value, Value::String("••••••".into()))
+        })
     }
 
     /// Update a `media` block's source (MIME type and URL), keeping its `alt`.
     pub(crate) fn set_media(&mut self, block_id: &str, mime_type: String, url: String) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::Media {
-            mime_type: m,
-            url: u,
-            ..
-        } = &mut self.blocks[i]
-        {
-            if *m == mime_type && *u == url {
+        self.edit(block_id, |b| {
+            let Block::Media {
+                mime_type: m,
+                url: u,
+                ..
+            } = b
+            else {
                 return false;
-            }
-            *m = mime_type;
-            *u = url;
-            self.version += 1;
-            return true;
-        }
-        false
+            };
+            replace_if_new(m, mime_type) | replace_if_new(u, url)
+        })
     }
 
     /// Set (or clear) a `media` block's `alt` description.
-    pub(crate) fn set_media_alt(&mut self, block_id: &str, alt: Option<String>) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
-        if let Block::Media { alt: a, .. } = &mut self.blocks[i] {
-            if *a == alt {
+    pub(crate) fn set_media_alt(&mut self, block_id: &str, new_alt: Option<String>) -> bool {
+        self.edit(block_id, |b| {
+            let Block::Media { alt, .. } = b else {
                 return false;
-            }
-            *a = alt;
-            self.version += 1;
-            return true;
-        }
-        false
+            };
+            replace_if_new(alt, new_alt)
+        })
     }
 
     /// Replace an existing block in place, keeping its id.
     pub(crate) fn replace_block(&mut self, block_id: &str, mut block: Block) -> bool {
-        let Some(i) = self.block_index(block_id) else {
-            return false;
-        };
         block.set_id(block_id.to_string());
-        self.blocks[i] = block;
-        self.version += 1;
-        true
+        self.edit(block_id, move |slot| {
+            *slot = block;
+            true
+        })
     }
 
     pub(crate) fn set_summary(&mut self, summary: Option<String>) -> bool {
-        if self.summary == summary {
-            return false;
+        let changed = replace_if_new(&mut self.summary, summary);
+        if changed {
+            self.version += 1;
         }
-        self.summary = summary;
-        self.version += 1;
-        true
+        changed
     }
 
     /// Remove every block. Block ids are still never reused (the sequence
@@ -524,6 +468,10 @@ impl AppState {
     }
 
     /// The authoritative operable window id set (§2 / §10.2).
+    ///
+    /// Two rules, in order: a window that owns a modal is blocked by it, and
+    /// once any app-level modal exists nothing outside its own chain is
+    /// operable at all.
     pub(crate) fn operable(&self) -> Vec<String> {
         let owners_with_modal: HashSet<&str> = self
             .windows
@@ -531,27 +479,17 @@ impl AppState {
             .filter(|w| w.modal)
             .filter_map(|w| w.owner_id.as_deref())
             .collect();
-
-        let candidates: Vec<&String> = self
-            .windows
-            .keys()
-            .filter(|id| !owners_with_modal.contains(id.as_str()))
-            .collect();
-
         let app_modal_exists = self
             .windows
             .values()
             .any(|w| w.modal && w.owner_id.is_none());
 
-        if app_modal_exists {
-            candidates
-                .into_iter()
-                .filter(|id| self.root_is_app_modal(id))
-                .cloned()
-                .collect()
-        } else {
-            candidates.into_iter().cloned().collect()
-        }
+        self.windows
+            .keys()
+            .filter(|id| !owners_with_modal.contains(id.as_str()))
+            .filter(|id| !app_modal_exists || self.root_is_app_modal(id))
+            .cloned()
+            .collect()
     }
 
     /// Climb `owner_id` to the root and report whether the root is an app-level
