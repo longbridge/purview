@@ -171,6 +171,16 @@ impl WindowState {
         })
     }
 
+    /// Replace every row of a `table` block at once (keeps its columns).
+    pub(crate) fn set_rows(&mut self, block_id: &str, new_rows: Vec<Vec<Value>>) -> bool {
+        self.edit(block_id, |b| {
+            let Block::Table { rows, .. } = b else {
+                return false;
+            };
+            replace_if_new(rows, new_rows)
+        })
+    }
+
     /// Push an item onto a `list` block.
     pub(crate) fn push_item(&mut self, block_id: &str, item: Value) -> bool {
         self.edit(block_id, |b| {
@@ -179,6 +189,16 @@ impl WindowState {
             };
             items.push(item);
             true
+        })
+    }
+
+    /// Replace every item of a `list` block at once.
+    pub(crate) fn set_items(&mut self, block_id: &str, new_items: Vec<Value>) -> bool {
+        self.edit(block_id, |b| {
+            let Block::List { items, .. } = b else {
+                return false;
+            };
+            replace_if_new(items, new_items)
         })
     }
 
@@ -232,12 +252,7 @@ impl WindowState {
 
     /// Remove every row of a `table` block (keeps its columns).
     pub(crate) fn clear_table_rows(&mut self, block_id: &str) -> bool {
-        self.edit(block_id, |b| {
-            let Block::Table { rows, .. } = b else {
-                return false;
-            };
-            replace_if_new(rows, Vec::new())
-        })
+        self.set_rows(block_id, Vec::new())
     }
 
     /// Set the truncation window (§9) of a `table` block.
@@ -283,12 +298,7 @@ impl WindowState {
 
     /// Remove every item of a `list` block.
     pub(crate) fn clear_list_items(&mut self, block_id: &str) -> bool {
-        self.edit(block_id, |b| {
-            let Block::List { items, .. } = b else {
-                return false;
-            };
-            replace_if_new(items, Vec::new())
-        })
+        self.set_items(block_id, Vec::new())
     }
 
     /// Set the truncation window (§9) of a `list` block.

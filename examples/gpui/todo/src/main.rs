@@ -116,14 +116,16 @@ impl Todos {
     /// Push the whole list into the projection. Every mutation funnels through
     /// here, so the mirrored table and the real state cannot diverge.
     fn sync(&self) {
-        self.table.clear_rows();
-        for (i, t) in self.items.iter().enumerate() {
-            self.table.push_row([
-                (i + 1).to_string(),
-                t.text.clone(),
-                if t.done { "done" } else { "open" }.to_string(),
-            ]);
-        }
+        // One call, one version bump: the agent never reads a half-rebuilt
+        // table.
+        self.table
+            .set_rows(self.items.iter().enumerate().map(|(i, t)| {
+                [
+                    (i + 1).to_string(),
+                    t.text.clone(),
+                    if t.done { "done" } else { "open" }.to_string(),
+                ]
+            }));
         // Only offer `clear_done` when it would do something.
         if let Some(action) = &self.clear_done {
             action.set_available(self.items.iter().any(|t| t.done));

@@ -42,14 +42,13 @@ For anything more than a single scalar, write one method that mirrors current st
 impl Todos {
     /// The only place the projection is written.
     fn sync(&self) {
-        self.table.clear_rows();
-        for (i, t) in self.items.iter().enumerate() {
-            self.table.push_row([
+        self.table.set_rows(self.items.iter().enumerate().map(|(i, t)| {
+            [
                 (i + 1).to_string(),
                 t.text.clone(),
                 if t.done { "done" } else { "open" }.to_string(),
-            ]);
-        }
+            ]
+        }));
     }
 
     /// Mutate, then sync — the one path buttons and agent actions share.
@@ -59,6 +58,8 @@ impl Todos {
     }
 }
 ```
+
+`set_rows` (and `ListHandle::set_all`) replaces the whole collection in one step. Prefer it over `clear_rows` plus a loop of `push_row`: it takes the state lock once and bumps `version` once, so an agent reading `app://windows` mid-sync cannot catch the block emptied.
 
 ::: warning Fields upsert
 `FieldsHandle::set` appends a field when the label is unknown, rather than erroring. That lets a projection grow fields dynamically — but it also means a typo silently adds a field instead of failing.

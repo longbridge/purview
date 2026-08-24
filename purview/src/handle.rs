@@ -784,6 +784,37 @@ impl<Cx> TableHandle<Cx> {
         self.0.mutate(move |w, id| w.push_row(id, cells));
     }
 
+    /// Replace every row at once (the columns are kept).
+    ///
+    /// Prefer this over [`clear_rows`](Self::clear_rows) plus a loop of
+    /// [`push_row`](Self::push_row) when mirroring a collection: it takes the
+    /// state lock once and bumps `version` once, so no reader can observe the
+    /// table between the clear and its refill.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use purview::GuiBridge;
+    ///
+    /// let (_bridge, app) = GuiBridge::headless().build();
+    /// let win = app.open("Todos");
+    /// let table = win.blocks().table(["#", "Task"], [["1", "write docs"]]);
+    /// // Later, from your UI's change event — one call, one version bump:
+    /// table.set_rows([["1", "write docs"], ["2", "read them"]]);
+    /// ```
+    pub fn set_rows<R, Row, Cell>(&self, rows: R)
+    where
+        R: IntoIterator<Item = Row>,
+        Row: IntoIterator<Item = Cell>,
+        Cell: Serialize,
+    {
+        let rows: Vec<Vec<Value>> = rows
+            .into_iter()
+            .map(|row| row.into_iter().map(to_value).collect())
+            .collect();
+        self.0.mutate(move |w, id| w.set_rows(id, rows));
+    }
+
     /// Replace a whole row by index (out-of-range is a no-op).
     pub fn set_row<R, Cell>(&self, index: usize, cells: R)
     where
@@ -835,6 +866,21 @@ impl<Cx> ListHandle<Cx> {
     pub fn push(&self, item: impl Serialize) {
         let item = to_value(item);
         self.0.mutate(move |w, id| w.push_item(id, item));
+    }
+
+    /// Replace every item at once.
+    ///
+    /// Prefer this over [`clear_items`](Self::clear_items) plus a loop of
+    /// [`push`](Self::push) when mirroring a collection: it takes the state
+    /// lock once and bumps `version` once, so no reader can observe the list
+    /// between the clear and its refill.
+    pub fn set_all<I, T>(&self, items: I)
+    where
+        I: IntoIterator<Item = T>,
+        T: Serialize,
+    {
+        let items: Vec<Value> = items.into_iter().map(to_value).collect();
+        self.0.mutate(move |w, id| w.set_items(id, items));
     }
 
     /// Replace a single item by index (out-of-range is a no-op).

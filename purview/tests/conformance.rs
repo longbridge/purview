@@ -139,6 +139,42 @@ fn table_and_list_support_incremental_edits() {
 }
 
 #[test]
+fn bulk_replace_is_one_version_bump() {
+    let (_bridge, app) = GuiBridge::headless().build();
+    let win = app.open("Data");
+    let table = win.blocks().table(["Item"], [["A"], ["B"]]);
+    let list = win.blocks().list(["x", "y"]);
+
+    let before = version_of(&app);
+    table.set_rows([["C"], ["D"], ["E"]]);
+    list.set_all(["p", "q"]);
+    // Two writes, two bumps — a whole collection costs the same as a cell.
+    assert_eq!(version_of(&app), before + 2);
+
+    let json = serde_json::to_string(&app.snapshot()).unwrap();
+    assert!(json.contains("\"C\"") && json.contains("\"E\""));
+    assert!(!json.contains("\"A\"")); // old rows gone
+    assert!(json.contains("\"q\"") && !json.contains("\"x\""));
+
+    // An identical write changes nothing, so it bumps nothing.
+    let steady = version_of(&app);
+    table.set_rows([["C"], ["D"], ["E"]]);
+    list.set_all(["p", "q"]);
+    assert_eq!(version_of(&app), steady);
+
+    // Emptying is the same operation, and columns survive it.
+    table.set_rows(Vec::<Vec<String>>::new());
+    let json = serde_json::to_string(&app.snapshot()).unwrap();
+    assert!(!json.contains("\"C\""));
+    assert!(json.contains("\"Item\""));
+}
+
+/// The single window's current `version`.
+fn version_of(app: &purview::AppHandle) -> i64 {
+    app.snapshot().windows[0].version
+}
+
+#[test]
 fn fields_remove_and_sensitive_toggle() {
     let (_bridge, app) = GuiBridge::headless().build();
     let win = app.open("Form");

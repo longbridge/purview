@@ -102,10 +102,7 @@ struct Library {
 
 impl Library {
     fn sync(&self) {
-        self.list.clear_items();
-        for t in &self.open {
-            self.list.push(t.clone());
-        }
+        self.list.set_all(&self.open);
     }
 
     fn mutate(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Self)) {

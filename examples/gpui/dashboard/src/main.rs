@@ -76,11 +76,12 @@ impl Dashboard {
         let end = (self.offset + PAGE).min(self.events.len());
         let start = self.offset.min(end);
 
-        self.table.clear_rows();
-        for e in &self.events[start..end] {
-            self.table.push_row([e.seq.to_string(), e.kind.to_string()]);
-        }
-        // A later push_row does not adjust `total`, so restate it here.
+        self.table.set_rows(
+            self.events[start..end]
+                .iter()
+                .map(|e| [e.seq.to_string(), e.kind.to_string()]),
+        );
+        // Replacing the rows does not adjust `total`, so restate it here.
         self.table
             .set_truncation(start as u64, self.events.len() as u64);
 

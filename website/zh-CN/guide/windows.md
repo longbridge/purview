@@ -42,14 +42,13 @@ fn on_recipient_changed(form: &FieldsHandle, win: &Window, value: &str) {
 impl Todos {
     /// The only place the projection is written.
     fn sync(&self) {
-        self.table.clear_rows();
-        for (i, t) in self.items.iter().enumerate() {
-            self.table.push_row([
+        self.table.set_rows(self.items.iter().enumerate().map(|(i, t)| {
+            [
                 (i + 1).to_string(),
                 t.text.clone(),
                 if t.done { "done" } else { "open" }.to_string(),
-            ]);
-        }
+            ]
+        }));
     }
 
     /// Mutate, then sync — the one path buttons and agent actions share.
@@ -59,6 +58,8 @@ impl Todos {
     }
 }
 ```
+
+`set_rows`（以及 `ListHandle::set_all`）一次替换整个集合。请优先用它，而不是 `clear_rows` 加一圈 `push_row`：它只加一次状态锁、只递增一次 `version`，因此 agent 在同步过程中读 `app://windows` 也不会撞见被清空的内容块。
 
 ::: warning 字段是 upsert 语义
 当标签不存在时，`FieldsHandle::set` 会追加一个新字段，而不是报错。这让投影可以动态地增加字段——但也意味着写错标签时只会悄悄多出一个字段，而不会失败。
