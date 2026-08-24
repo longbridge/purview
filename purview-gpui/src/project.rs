@@ -73,6 +73,13 @@ impl PvWindow {
     ///
     /// Panics if no bridge was installed on this `App` (see
     /// [`Bridge`](crate::Bridge)).
+    ///
+    /// Panics if `entity` is currently leased — describing a view means reading
+    /// it, and gpui will not hand out a view that is already checked out. The
+    /// natural call site has no lease: inside `cx.open_window`'s closure, where
+    /// you have just created the entity and hold `&mut Window` and `&mut App`.
+    /// Calling it from a typed `WindowHandle::update` whose root view *is* the
+    /// projected view would lease it, and panic.
     pub fn attach<V>(&self, entity: &Entity<V>, window: &mut Window, cx: &mut App)
     where
         V: Project,

@@ -9,3 +9,9 @@ purview = { path = "../purview" }
 gpui = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }
+
+[dev-dependencies]
+# `test-support` gives us gpui's `TestAppContext`, which drives a real entity
+# graph and window lifecycle without a display — the only way to test `attach`.
+gpui = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
