@@ -15,17 +15,20 @@
 //!
 //! The three fields are real inputs, and they are the *only* copy of the form's
 //! state. A person types into them and `fill` writes into them; either way the
-//! same `InputEvent::Change` drives the projection, so there is no second path
-//! that could disagree — and the human is never less able than the agent.
+//! same `InputEvent::Change` notifies the view, and one [`Project`] impl
+//! describes the result — so there is no second path that could disagree, and
+//! the human is never less able than the agent.
 //!
 //! Also covered:
 //!
 //! - **`notice` blocks** as live validation feedback in the projection,
-//!   mirrored on screen by an `Alert`;
+//!   mirrored on screen by an `Alert` — both rendered from the same `status()`;
 //! - **multi-field errors** via [`ActionError::validation`], so an agent gets
 //!   every problem at once instead of one at a time;
-//! - **redaction** with [`PvFields::set_sensitive`] — the account number is
-//!   mirrored but never exposed in `app://windows`, and masked on screen too;
+//! - **redaction** with [`Field::masked`] — the account number is described to
+//!   the agent as its last four digits and never leaves in full;
+//! - **[`in_window`]** — an agent-driven action arrives with no window at all,
+//!   and this is how it reaches the real inputs and the real dialog;
 //! - opening a projected window from inside a view with [`PurviewAppExt`].
 
 use gpui::*;
@@ -39,10 +42,7 @@ use gpui_component::{
     notification::Notification,
     v_flex,
 };
-use purview_gpui::{
-    ActionError, Bridge, Outcome, PurviewAppExt, PvFields, PvNotice, PvWindow, Severity, on_entity,
-    on_entity_with,
-};
+use purview_gpui::prelude::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -57,7 +57,7 @@ struct Fill {
     recipient: Option<String>,
     /// Amount in whole dollars.
     amount: Option<i64>,
-    /// Destination account number (mirrored but redacted).
+    /// Destination account number (described only as its last four digits).
     account: Option<String>,
 }
 
@@ -77,31 +77,20 @@ struct Form {
     /// The confirmation modal, while one is open. Its presence is what makes
     /// this window non-operable.
     modal: Option<PvWindow>,
-    /// The real window this form lives in. An `on_entity` handler gets no
-    /// `&mut Window`, so this is how an agent-driven action reaches the real
-    /// dialog and the inputs — see [`Form::with_window`].
-    window: AnyWindowHandle,
-    fields: PvFields,
-    notice: PvNotice,
     /// Dropping these would stop the projection following the inputs.
     _subs: Vec<Subscription>,
 }
 
 impl Form {
-    fn new(
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        fields: PvFields,
-        notice: PvNotice,
-    ) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let recipient =
             cx.new(|cx| InputState::new(window, cx).placeholder("Who receives the money"));
         let amount = cx.new(|cx| InputState::new(window, cx).default_value("0"));
         let account = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Destination account number")
-                // Redacted in the projection; no reason to leave it in the open
-                // on screen either.
+                // Described to the agent as its last four digits; no reason to
+                // leave it in the open on screen either.
                 .masked(true)
         });
 
@@ -110,10 +99,7 @@ impl Form {
         // The one funnel. A keystroke and a `fill` both end in `Change`, so the
         // projection follows either without a second path to keep honest.
         for input in [&recipient, &amount, &account] {
-            subs.push(cx.subscribe(input, |this, _, _: &InputEvent, cx| {
-                this.sync(cx);
-                cx.notify();
-            }));
+            subs.push(cx.subscribe(input, |_, _, _: &InputEvent, cx| cx.notify()));
         }
 
         // A `NumberInput`'s stepper buttons only report intent; applying the step
@@ -134,18 +120,13 @@ impl Form {
             },
         ));
 
-        let form = Self {
+        Self {
             recipient,
             amount,
             account,
             modal: None,
-            window: window.window_handle(),
-            fields,
-            notice,
             _subs: subs,
-        };
-        form.sync(cx);
-        form
+        }
     }
 
     fn recipient(&self, cx: &App) -> SharedString {
@@ -160,18 +141,6 @@ impl Form {
     /// reports it, rather than the input silently swallowing the keystroke.
     fn amount(&self, cx: &App) -> i64 {
         self.amount.read(cx).value().trim().parse().unwrap_or(0)
-    }
-
-    /// Mirror the inputs into the projection. `account` is written like any
-    /// other field — it was marked sensitive once, and purview redacts it
-    /// on the way out.
-    fn sync(&self, cx: &App) {
-        self.fields.set("Recipient", self.recipient(cx).as_ref());
-        self.fields.set("Amount", format!("${}", self.amount(cx)));
-        self.fields.set("Account", self.account(cx).as_ref());
-
-        let (severity, text) = self.status(cx);
-        self.notice.set(severity, text);
     }
 
     /// The form's one conclusion about itself. The `notice` block and the
@@ -213,67 +182,52 @@ impl Form {
     /// Write into the inputs — what `fill` does, and what completing a transfer
     /// does to clear them.
     ///
-    /// `InputState::set_value` needs a `&mut Window`, hence
-    /// [`with_window`](Self::with_window); and it emits `Change`, so the
-    /// projection updates itself rather than being poked from here.
-    fn set_fields(
+    /// `InputState::set_value` needs a `&mut Window`, so every caller brings
+    /// one: a click already holds its window, and an agent-driven action gets
+    /// one from [`in_window`]. Writing emits `Change`, so the projection
+    /// updates itself rather than being poked from here.
+    fn write(
         &self,
-        cx: &mut Context<Self>,
         recipient: Option<String>,
         amount: Option<i64>,
         account: Option<String>,
+        window: &mut Window,
+        cx: &mut App,
     ) {
         let writes = [
-            (self.recipient.clone(), recipient),
-            (self.amount.clone(), amount.map(|a| a.to_string())),
-            (self.account.clone(), account),
+            (&self.recipient, recipient),
+            (&self.amount, amount.map(|a| a.to_string())),
+            (&self.account, account),
         ];
-        self.with_window(cx, move |window, cx| {
-            for (input, value) in writes {
-                if let Some(value) = value {
-                    input.update(cx, |state, cx| state.set_value(value, window, cx));
-                }
+        for (input, value) in writes {
+            if let Some(value) = value {
+                input.update(cx, |state, cx| state.set_value(value, window, cx));
             }
-        });
+        }
     }
 
     /// Complete the transfer and clear the form. Reached from the dialog's OK
     /// button and from the modal's `confirm` tool — one path, so the human and
     /// the agent cannot make the two sides disagree.
-    fn complete(&mut self, cx: &mut Context<Self>) {
-        self.close_confirmation(cx);
-        self.set_fields(cx, Some(String::new()), Some(0), Some(String::new()));
+    fn complete(&mut self, window: &mut Window, cx: &mut App) {
+        self.close_confirmation(window, cx);
+        self.write(
+            Some(String::new()),
+            Some(0),
+            Some(String::new()),
+            window,
+            cx,
+        );
     }
 
     /// Retire *both* halves of the confirmation: the projected modal (which
     /// restores the agent's operable set) and the real dialog. The only place
     /// either is closed, whichever side asked.
-    fn close_confirmation(&mut self, cx: &mut Context<Self>) {
-        self.with_window(cx, |window, cx| window.close_dialog(cx));
+    fn close_confirmation(&mut self, window: &mut Window, cx: &mut App) {
+        window.close_dialog(cx);
         if let Some(modal) = self.modal.take() {
             modal.close();
         }
-        self.sync(cx);
-        cx.notify();
-    }
-
-    /// Run something against this form's real window — the only way to reach a
-    /// `Dialog`, or to write into an `InputState`.
-    ///
-    /// Deferred, and that is the whole point. A click already holds its
-    /// window's update, and gpui will not re-enter one:
-    /// `AnyWindowHandle::update` takes the window out of its slot, finds it
-    /// already taken, and returns an error — silently, if you discard it.
-    /// An agent-driven action has the opposite problem: it runs with a bare
-    /// `&mut App` and no window at all. Deferring until the current update
-    /// flushes is the one shape that works from both, so there is a single
-    /// path rather than two that can rot apart.
-    fn with_window(&self, cx: &mut Context<Self>, f: impl FnOnce(&mut Window, &mut App) + 'static) {
-        let handle = self.window;
-        cx.defer(move |cx| {
-            // Fails only if the window is gone, and then there is nothing to do.
-            let _ = handle.update(cx, |_, window, cx| f(window, cx));
-        });
     }
 }
 
@@ -284,6 +238,16 @@ fn joined(problems: &[(&'static str, &'static str)]) -> String {
         .map(|(_, message)| *message)
         .collect::<Vec<_>>()
         .join("; ")
+}
+
+/// The account number as the agent may see it — never the digits themselves.
+fn masked(account: &str) -> String {
+    let tail: String = account.chars().rev().take(4).collect();
+    if tail.is_empty() {
+        "(not set)".to_string()
+    } else {
+        format!("••{}", tail.chars().rev().collect::<String>())
+    }
 }
 
 impl Render for Form {
@@ -313,7 +277,7 @@ impl Render for Form {
                         field()
                             .label("Account")
                             .required(true)
-                            .description("Mirrored to the agent, but redacted")
+                            .description("Described to the agent as its last four digits")
                             .child(Input::new(&self.account)),
                     ),
             )
@@ -330,12 +294,13 @@ impl Render for Form {
                         Button::new("sample")
                             .label("sample")
                             .disabled(blocked)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.set_fields(
-                                    cx,
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.write(
                                     Some("Alice".into()),
                                     Some(100),
                                     Some("12345678".into()),
+                                    window,
+                                    cx,
                                 );
                             })),
                     )
@@ -350,7 +315,9 @@ impl Render for Form {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let problems = this.problems(cx);
                                 if problems.is_empty() {
-                                    open_confirmation(this, cx);
+                                    let me = cx.entity();
+                                    open_confirmation(this, me, window, cx);
+                                    cx.notify();
                                 } else {
                                     // The agent gets `validation_failed` from
                                     // `submit`; without this the human got
@@ -372,6 +339,23 @@ impl Render for Form {
     }
 }
 
+/// The same form, described for an agent. The account is redacted here rather
+/// than flagged once at setup: redaction is part of what this window *is*, so
+/// it belongs in the description.
+impl Project for Form {
+    fn project(&self, cx: &App) -> Projection {
+        let (severity, text) = self.status(cx);
+        Projection::new()
+            .summary("Fill in a transfer, then submit for confirmation")
+            .block(Block::fields([
+                Field::new("Recipient", self.recipient(cx).as_ref()),
+                Field::new("Amount", format!("${}", self.amount(cx))),
+                Field::masked("Account", masked(self.account(cx).as_ref())),
+            ]))
+            .block(Block::notice(severity, text))
+    }
+}
+
 /// Register the agent-facing tools.
 fn register_actions(win: &PvWindow, form: &Entity<Form>) {
     win.actions()
@@ -380,9 +364,13 @@ fn register_actions(win: &PvWindow, form: &Entity<Form>) {
         .params::<Fill>()
         .on(on_entity_with(form, |p: Fill, this, cx| {
             // Straight into the inputs the human uses; the projection follows
-            // from their `Change` event, exactly as it does for typing.
-            this.set_fields(cx, p.recipient, p.amount, p.account);
-            Ok::<_, ActionError>(Outcome::message("updated"))
+            // from their `Change` event, exactly as it does for typing. The
+            // window comes from `in_window` — an agent-driven action has none.
+            let me = cx.entity();
+            in_window(&me, cx, |window, cx| {
+                this.write(p.recipient, p.amount, p.account, window, cx)
+            })?;
+            Ok(Outcome::message("updated"))
         }));
 
     win.actions()
@@ -403,7 +391,12 @@ fn register_actions(win: &PvWindow, form: &Entity<Form>) {
             // Opening a modal is what collapses the operable set: until it is
             // closed, this window's tools vanish from `tools/list`. purview also
             // fills `openedWindowIds` automatically.
-            open_confirmation(this, cx);
+            let me = cx.entity();
+            let for_dialog = me.clone();
+            in_window(&me, cx, move |window, cx| {
+                open_confirmation(this, for_dialog, window, cx)
+            })?;
+            cx.notify();
             Ok(Outcome::message("confirmation opened").with(result))
         }));
 }
@@ -414,27 +407,27 @@ fn register_actions(win: &PvWindow, form: &Entity<Form>) {
 /// needed to dismiss it — while it is open these are the only tools the agent
 /// is offered, which is exactly the point.
 ///
-/// It takes `&mut Form` rather than an `Entity<Form>` because both callers are
-/// already *inside* that entity's lease — a `cx.listener` and an `on_entity`
-/// handler both hand you `&mut Form`. Calling `entity.update()` again from
-/// there is a double lease, which gpui aborts the process over.
-fn open_confirmation(form: &mut Form, cx: &mut Context<Form>) {
-    // A handle for the handlers below: every one of them runs later, in its own
-    // lease, so they take the entity rather than a `&mut Form`.
-    let entity = cx.entity();
-
+/// It takes `&mut Form` *and* the entity: both callers are already inside that
+/// entity's lease — a `cx.listener` and an `on_entity` handler both hand you
+/// `&mut Form` — so it cannot look the entity up again, and the handlers it
+/// registers run later, in their own lease, and need one.
+fn open_confirmation(form: &mut Form, entity: Entity<Form>, window: &mut Window, cx: &mut App) {
     // --- the agent's half: a modal window. Its mere existence is what collapses
     // `operableWindowIds` and pulls the form's tools out of `tools/list`.
     let modal = cx.purview().open_app_modal("Confirm transfer");
-    modal.set_summary("Confirm or cancel the pending transfer");
+    modal.set_projection(Projection::new().summary("Confirm or cancel the pending transfer"));
 
     modal
         .actions()
         .add("confirm", "Confirm")
         .description("Complete the transfer and close the confirmation.")
         .on(on_entity(&entity, |this, cx| {
-            this.complete(cx);
-            Ok::<_, ActionError>(Outcome::message("transfer completed"))
+            // Keyed on the entity, so this finds the *form's* window: the modal
+            // itself has no real window of its own.
+            let me = cx.entity();
+            in_window(&me, cx, |window, cx| this.complete(window, cx))?;
+            cx.notify();
+            Ok(Outcome::message("transfer completed"))
         }));
 
     modal
@@ -442,44 +435,48 @@ fn open_confirmation(form: &mut Form, cx: &mut Context<Form>) {
         .add("cancel", "Cancel")
         .description("Dismiss the confirmation, leaving the form untouched.")
         .on(on_entity(&entity, |this, cx| {
-            this.close_confirmation(cx);
-            Ok::<_, ActionError>(Outcome::message("cancelled"))
+            let me = cx.entity();
+            in_window(&me, cx, |window, cx| this.close_confirmation(window, cx))?;
+            cx.notify();
+            Ok(Outcome::message("cancelled"))
         }));
 
-    // --- the human's half: a real dialog, reached through the stored window
-    // handle so that an agent-driven `submit` raises it too.
+    // --- the human's half: a real dialog in the window we were handed, so that
+    // an agent-driven `submit` raises it too.
     let question = format!(
         "Send ${} to {}?",
         form.amount(cx),
         form.recipient(cx).trim()
     );
-    form.with_window(cx, move |window, cx| {
-        window.open_dialog(cx, move |dialog, _, _| {
-            // `Fn`, not `FnOnce`: the dialog is rebuilt on every render, so
-            // everything it captures is cloned per call.
-            let (ok, cancel) = (entity.clone(), entity.clone());
-            dialog
-                .title("Confirm transfer")
-                .confirm()
-                .child(question.clone())
-                // Both return `false` — "do not close it yourself". Closing runs
-                // through `Form::close_confirmation`, which retires the projected
-                // modal in the same move, so the two sides cannot drift apart.
-                .on_ok(move |_, _, cx| {
-                    ok.update(cx, |form, cx| form.complete(cx));
-                    false
-                })
-                .on_cancel(move |_, _, cx| {
-                    cancel.update(cx, |form, cx| form.close_confirmation(cx));
-                    false
-                })
-        })
+    window.open_dialog(cx, move |dialog, _, _| {
+        // `Fn`, not `FnOnce`: the dialog is rebuilt on every render, so
+        // everything it captures is cloned per call.
+        let (ok, cancel) = (entity.clone(), entity.clone());
+        dialog
+            .title("Confirm transfer")
+            .confirm()
+            .child(question.clone())
+            // Both return `false` — "do not close it yourself". Closing runs
+            // through `Form::close_confirmation`, which retires the projected
+            // modal in the same move, so the two sides cannot drift apart.
+            .on_ok(move |_, window, cx| {
+                ok.update(cx, |form, cx| {
+                    form.complete(window, cx);
+                    cx.notify();
+                });
+                false
+            })
+            .on_cancel(move |_, window, cx| {
+                cancel.update(cx, |form, cx| {
+                    form.close_confirmation(window, cx);
+                    cx.notify();
+                });
+                false
+            })
     });
 
     // Straight through the lease we already hold, no second `update`.
     form.modal = Some(modal);
-    form.sync(cx);
-    cx.notify();
 }
 
 fn main() {
@@ -500,16 +497,6 @@ fn main() {
                 .install(cx);
 
             let win = papp.open("Transfer");
-            win.set_summary("Fill in a transfer, then submit for confirmation");
-            let fields =
-                win.blocks()
-                    .fields([("Recipient", ""), ("Amount", "$0"), ("Account", "")]);
-            // Redaction is a one-time declaration: from here on the value is
-            // mirrored normally but never leaves in `app://windows`.
-            fields.set_sensitive("Account", true);
-            let notice = win
-                .blocks()
-                .notice(Severity::Error, "Recipient is required");
 
             let options = WindowOptions {
                 // Roomier than the other examples: a `Dialog` is 480px wide by
@@ -519,10 +506,10 @@ fn main() {
                 ..Default::default()
             };
             cx.open_window(options, move |window, cx| {
-                window.set_window_title("Transfer");
-                let form = cx.new(|cx| Form::new(window, cx, fields, notice));
+                let form = cx.new(|cx| Form::new(window, cx));
 
                 register_actions(&win, &form);
+                win.attach(&form, window, cx);
 
                 cx.new(|cx| Root::new(form, window, cx))
             })

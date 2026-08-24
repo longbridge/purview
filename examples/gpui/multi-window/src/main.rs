@@ -8,12 +8,14 @@
 //!
 //! What it covers:
 //!
-//! - **Windows created at runtime**, each with its own blocks and actions;
+//! - **Windows created at runtime**, each with its own [`Project`] impl and its
+//!   own actions;
 //! - **[`PurviewAppExt`]** — `cx.purview()` reaches the bridge from inside a
-//!   view, so a window can open another without anyone threading an `AppHandle`
+//!   view, so a window can open another without anyone threading a handle
 //!   through constructors;
-//! - **Teardown**: [`PvWindow::close`] retires the projection when the real
-//!   window goes away, keeping the two in step;
+//! - **Teardown**: [`PvWindow::attach`] retires the projection when the real
+//!   window goes away, so the only teardown left here is the library's own
+//!   bookkeeping;
 //! - **Optimistic concurrency, for free**: every tool call may carry
 //!   `expectedVersion`, and purview rejects a stale one with `stale_state`
 //!   *before* the handler runs. There is no code for it here — that is the
@@ -26,10 +28,7 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
-use purview_gpui::{
-    ActionError, Bridge, Outcome, PurviewAppExt, PvList, PvText, PvWindow, on_entity,
-    on_entity_with,
-};
+use purview_gpui::prelude::*;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -47,30 +46,11 @@ struct Append {
     line: String,
 }
 
-/// One open document: a real entity plus the projected window mirroring it.
+/// One open document. Nothing projected is stored here — the window's whole
+/// description is derived from these two fields.
 struct Doc {
     title: String,
     lines: Vec<String>,
-    win: PvWindow,
-    body: PvText,
-}
-
-impl Doc {
-    fn sync(&self) {
-        self.body.set(if self.lines.is_empty() {
-            "(empty)".to_string()
-        } else {
-            self.lines.join("\n")
-        });
-        self.win
-            .set_summary(format!("{} — {} line(s)", self.title, self.lines.len()));
-    }
-
-    fn mutate(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Self)) {
-        f(self);
-        self.sync();
-        cx.notify();
-    }
 }
 
 impl Render for Doc {
@@ -87,29 +67,29 @@ impl Render for Doc {
                     .label("+ line")
                     .on_click(cx.listener(|this, _, _, cx| {
                         let n = this.lines.len() + 1;
-                        this.mutate(cx, move |s| s.lines.push(format!("line {n}")))
+                        this.lines.push(format!("line {n}"));
+                        cx.notify();
                     })),
             )
     }
 }
 
-/// The library window: the one window that exists at startup.
-struct Library {
-    /// Titles of documents currently open.
-    open: Vec<String>,
-    list: PvList,
+impl Project for Doc {
+    fn project(&self, _cx: &App) -> Projection {
+        Projection::new()
+            .summary(format!("{} — {} line(s)", self.title, self.lines.len()))
+            .block(Block::text(if self.lines.is_empty() {
+                "(empty)".to_string()
+            } else {
+                self.lines.join("\n")
+            }))
+    }
 }
 
-impl Library {
-    fn sync(&self) {
-        self.list.set_all(&self.open);
-    }
-
-    fn mutate(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Self)) {
-        f(self);
-        self.sync();
-        cx.notify();
-    }
+/// The library window: the one window that exists at startup.
+struct Library {
+    /// Ids of the document windows currently open.
+    open: Vec<String>,
 }
 
 impl Render for Library {
@@ -134,6 +114,14 @@ impl Render for Library {
     }
 }
 
+impl Project for Library {
+    fn project(&self, _cx: &App) -> Projection {
+        Projection::new()
+            .summary("Open documents; each gets its own projected window")
+            .block(Block::list(self.open.clone()))
+    }
+}
+
 /// Create a real window *and* its projected counterpart, wiring the document's
 /// own tools. Both the button and the library's `open` tool go through here.
 ///
@@ -143,10 +131,9 @@ impl Render for Library {
 /// again from there is a double lease, which gpui aborts the process over.
 fn open_document(title: String, lib: &mut Library, cx: &mut Context<Library>) {
     // A projected window for this document, obtained through `cx.purview()` —
-    // no `AppHandle` had to be threaded into the view.
+    // no app handle had to be threaded into the view.
     let win = cx.purview().open(title.clone());
-    let body = win.blocks().text("(empty)");
-    // For the teardown hook below, which runs long after this call returns.
+    // For the bookkeeping hook below, which runs long after this call returns.
     let library = cx.entity();
 
     let options = WindowOptions {
@@ -154,20 +141,14 @@ fn open_document(title: String, lib: &mut Library, cx: &mut Context<Library>) {
         ..Default::default()
     };
     let doc_win = win.clone();
-    let retire = win.clone();
     let opened = cx.open_window(options, move |window, cx| {
-        window.set_window_title(&title);
         let doc = cx.new(|_| Doc {
             title: title.clone(),
             lines: Vec::new(),
-            win: doc_win,
-            body,
         });
-        doc.read(cx).sync();
 
         // Tools scoped to this document window.
-        doc.read(cx)
-            .win
+        doc_win
             .actions()
             .add("append", "Append a line")
             .description("Add one line to this document.")
@@ -177,45 +158,53 @@ fn open_document(title: String, lib: &mut Library, cx: &mut Context<Library>) {
                 if line.is_empty() {
                     return Err(ActionError::field("line", "must not be empty"));
                 }
-                this.mutate(cx, |s| s.lines.push(line));
+                this.lines.push(line);
+                cx.notify();
                 Ok(Outcome::message(format!("{} line(s)", this.lines.len())))
             }));
 
-        doc.read(cx)
-            .win
+        doc_win
             .actions()
             .add("clear", "Clear the document")
             .description("Remove every line.")
             .destructive()
             .on(on_entity(&doc, |this, cx| {
-                this.mutate(cx, |s| s.lines.clear());
-                Ok::<_, ActionError>(Outcome::message("cleared"))
+                this.lines.clear();
+                cx.notify();
+                Ok(Outcome::message("cleared"))
             }));
 
-        let root = cx.new(|cx| Root::new(doc, window, cx));
+        // Title, projection and teardown in one call: when this window closes,
+        // the document stops being projected and its tools leave `tools/list`.
+        doc_win.attach(&doc, window, cx);
 
-        // Teardown: when the real window goes away its root view is released, and
-        // that is the signal to retire the projection with it — otherwise the
-        // agent keeps being offered this document's tools forever.
-        //
-        // The `Root` is what we watch, not the `Doc`: purview's action handlers
-        // hold clones of `Entity<Doc>`, so the document entity outlives its
-        // window and observing *it* would never fire. Worse, the tools would
-        // still "work", quietly editing a document nobody can see.
-        cx.observe_release(&root, move |_, cx| {
-            retire.close();
+        // The library's own list is not purview's business, so it keeps its own
+        // hook. Watch the *window*, not the view: action handlers hold clones of
+        // the entity, so a `Doc` routinely outlives the window showing it.
+        let handle = window.window_handle();
+        let win_id = doc_win.id().to_string();
+        cx.on_window_closed(move |cx| {
+            if cx.windows().contains(&handle) {
+                return;
+            }
+            // Inert once the list no longer holds this id, so letting the
+            // subscription outlive the window costs nothing.
             library.update(cx, |l, cx| {
-                l.mutate(cx, |s| s.open.retain(|id| id.as_str() != retire.id()))
+                l.open.retain(|id| *id != win_id);
+                cx.notify();
             });
         })
         .detach();
 
-        root
+        cx.new(|cx| Root::new(doc, window, cx))
     });
 
     match opened {
         // Straight through the lease we already hold, no second `update`.
-        Ok(_) => lib.mutate(cx, |s| s.open.push(win.id().to_string())),
+        Ok(_) => {
+            lib.open.push(win.id().to_string());
+            cx.notify();
+        }
         Err(_) => win.close(), // real window failed: retire the projection too
     }
 }
@@ -258,21 +247,16 @@ fn main() {
                 .install(cx);
 
             let win = papp.open("Library");
-            win.set_summary("Open documents; each gets its own projected window");
-            let list = win.blocks().list(Vec::<String>::new());
 
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(size(px(320.), px(240.)), cx)),
                 ..Default::default()
             };
             cx.open_window(options, move |window, cx| {
-                window.set_window_title("Library");
-                let lib = cx.new(|_| Library {
-                    open: Vec::new(),
-                    list,
-                });
+                let lib = cx.new(|_| Library { open: Vec::new() });
 
                 register_library_actions(&win, &lib);
+                win.attach(&lib, window, cx);
 
                 cx.new(|cx| Root::new(lib, window, cx))
             })

@@ -1,11 +1,12 @@
 //! The smallest end-to-end purview + gpui integration: a counter window that a
 //! human can drive with buttons and an AI agent can drive over MCP — both stay
-//! in sync through the same purview projection.
+//! in sync because they read the same description.
 //!
 //! `purview-gpui` hides the bridge glue: [`Bridge::http`], `bind` and `install`
 //! wire the channel, poster, background MCP server, main-thread drain loop, and
-//! keep-alive in one chain; [`on_entity`] turns a gpui `Entity` into an action
-//! handler that runs on the main thread exactly like a button click.
+//! keep-alive in one chain. [`Project`] is the other half: it is to an agent
+//! what [`Render`] is to a person, and [`PvWindow::attach`] runs it on the same
+//! `cx.notify()` that repaints the window.
 
 use gpui::*;
 use gpui_component::{
@@ -13,21 +14,20 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
-use purview_gpui::{ActionError, Bridge, Outcome, PvFields, PvWindow, on_entity};
+use purview_gpui::prelude::*;
 
-/// The real gpui view. It owns the count and a handle to the purview `fields`
-/// block that mirrors it — every mutation goes through [`Counter::bump`], which
-/// updates both at once.
+/// The real gpui view — and nothing else. There is no handle to a projected
+/// block on it, because the projection is a function of this state rather than
+/// a second copy of it that has to be kept in step.
 struct Counter {
     count: i64,
-    field: PvFields,
 }
 
 impl Counter {
     fn bump(&mut self, delta: i64, cx: &mut Context<Self>) {
         self.count += delta;
-        self.field.set("Count", self.count); // keep the projection in sync
-        cx.notify(); // repaint the real UI
+        // One signal: repaint the real UI, re-describe the projection.
+        cx.notify();
     }
 }
 
@@ -57,6 +57,16 @@ impl Render for Counter {
     }
 }
 
+/// What the agent sees — the counterpart of `render` above, and pure like it:
+/// `&self`, so describing the window cannot change it.
+impl Project for Counter {
+    fn project(&self, _cx: &App) -> Projection {
+        Projection::new()
+            .summary("A counter you can drive from the UI or an agent")
+            .block(Block::fields([("Count", self.count)]))
+    }
+}
+
 /// Register the agent-facing actions. Each becomes an MCP tool `{winId}__…`.
 /// [`on_entity`] drives the real `Counter` entity on the main thread — no
 /// per-action channel or `entity.update` plumbing.
@@ -65,14 +75,14 @@ fn register_actions(win: &PvWindow, counter: &Entity<Counter>) {
         .add("increment", "Increment")
         .on(on_entity(counter, |c, cx| {
             c.bump(1, cx);
-            Ok::<_, ActionError>(Outcome::message(format!("count = {}", c.count)))
+            Ok(Outcome::message(format!("count = {}", c.count)))
         }));
 
     win.actions()
         .add("decrement", "Decrement")
         .on(on_entity(counter, |c, cx| {
             c.bump(-1, cx);
-            Ok::<_, ActionError>(Outcome::message(format!("count = {}", c.count)))
+            Ok(Outcome::message(format!("count = {}", c.count)))
         }));
 }
 
@@ -84,7 +94,7 @@ fn main() {
 
             // One chain wires the whole bridge: Send channel + poster + build +
             // background HTTP server + main-thread drain loop + keep-alive (the
-            // server stops when the App tears down). Returns a purview AppHandle.
+            // server stops when the App tears down). Returns a purview PvApp.
             // `http()` is where HTTP-only settings live — a bearer token, say.
             //
             // Binding is its own step because that is where the address becomes
@@ -98,21 +108,23 @@ fn main() {
             println!("MCP endpoint: http://{}", bound.local_addr());
             let papp = bound.install(cx);
 
-            // Read side: describe the window and its mirrored content up front.
             let win = papp.open("Counter");
-            win.set_summary("A counter you can drive from the UI or an agent");
-            let field = win.blocks().fields([("Count", 0)]);
 
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(size(px(300.), px(180.)), cx)),
                 ..Default::default()
             };
             cx.open_window(options, move |window, cx| {
-                window.set_window_title("Counter");
-                let counter = cx.new(|_| Counter { count: 0, field });
+                let counter = cx.new(|_| Counter { count: 0 });
 
                 // Write side: wire the agent actions to the live entity.
                 register_actions(&win, &counter);
+
+                // Ties the two windows together: the real one takes its title
+                // from the projection, the projection follows every notify, and
+                // closing the window retires it. After the actions, so the
+                // first projection can switch them.
+                win.attach(&counter, window, cx);
 
                 cx.new(|cx| Root::new(counter, window, cx))
             })

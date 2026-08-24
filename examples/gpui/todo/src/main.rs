@@ -1,24 +1,24 @@
 //! A todo list driven from both sides: a human clicks buttons, an agent calls
-//! MCP tools, and a purview `table` block keeps them in sync.
+//! MCP tools, and one [`Project`] impl describes the result to the agent.
 //!
 //! Where `gpui/counter` shows the smallest possible bridge, this example covers
 //! the parts a real app needs:
 //!
-//! - a **`table` block** mirroring a collection (rebuilt through one
-//!   [`Todos::sync`], so the projection can never drift from the real state);
+//! - a **`table` block** mirroring a collection — described from `items` on
+//!   every notify, so the projection cannot drift from the real state;
 //! - **parameterized actions** — `.params::<T>()` turns a `JsonSchema` type
 //!   into the tool's `inputSchema`, `.returns::<R>()` into its `outputSchema`,
 //!   and [`on_entity_with`] hands the deserialized value to the handler;
 //! - **field-level validation** via [`ActionError::field`], which the agent
 //!   sees as a structured error rather than a string;
-//! - **dynamic availability** — [`PvAction::set_available`] hides `clear_done`
-//!   from `tools/list` when nothing is done, so the agent only ever sees tools
-//!   it can actually use.
+//! - **dynamic availability** — [`Projection::enable`] keeps `clear_done` out
+//!   of `tools/list` until something is done, so the agent is only ever offered
+//!   tools it can actually use. Note what that costs: one line in `project`,
+//!   and no handle kept on the view for it.
 //!
 //! The list itself is `ListItem` + `Checkbox` rather than hand-drawn `[x]`
 //! markers, and the new-task box is a real input — a person can add any task
-//! the agent's `add` tool could, which was not true when the only button
-//! appended "task N".
+//! the agent's `add` tool could.
 
 use gpui::*;
 use gpui_component::{
@@ -30,9 +30,7 @@ use gpui_component::{
     list::ListItem,
     v_flex,
 };
-use purview_gpui::{
-    ActionError, Bridge, Outcome, PvAction, PvTable, PvWindow, on_entity, on_entity_with,
-};
+use purview_gpui::prelude::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -64,21 +62,18 @@ struct Todo {
     done: bool,
 }
 
-/// The gpui view. It owns the real list plus the handles that mirror it: the
-/// `table` block and the `clear_done` action (whose availability tracks state).
+/// The gpui view. It owns the real list and the draft box — that is all. What
+/// the agent sees is derived from them below, not stored alongside them.
 struct Todos {
     items: Vec<Todo>,
-    /// The new-task box. Its contents are a draft, not list state — the list is
-    /// `items`, and both sides funnel into it through [`Todos::mutate`].
+    /// The new-task box. Its contents are a draft, not list state.
     draft: Entity<InputState>,
-    table: PvTable,
-    clear_done: Option<PvAction>,
     /// Dropping these would stop Enter adding and the button greying out.
     _subs: Vec<Subscription>,
 }
 
 impl Todos {
-    fn new(window: &mut Window, cx: &mut Context<Self>, table: PvTable) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let draft = cx.new(|cx| InputState::new(window, cx).placeholder("What to do"));
         let subs =
             vec![
@@ -97,8 +92,6 @@ impl Todos {
         Self {
             items: Vec::new(),
             draft,
-            table,
-            clear_done: None,
             _subs: subs,
         }
     }
@@ -109,27 +102,10 @@ impl Todos {
         if text.is_empty() {
             return;
         }
-        self.mutate(cx, |s| s.items.push(Todo { text, done: false }));
+        self.items.push(Todo { text, done: false });
+        cx.notify();
         self.draft
             .update(cx, |state, cx| state.set_value("", window, cx));
-    }
-    /// Push the whole list into the projection. Every mutation funnels through
-    /// here, so the mirrored table and the real state cannot diverge.
-    fn sync(&self) {
-        // One call, one version bump: the agent never reads a half-rebuilt
-        // table.
-        self.table
-            .set_rows(self.items.iter().enumerate().map(|(i, t)| {
-                [
-                    (i + 1).to_string(),
-                    t.text.clone(),
-                    if t.done { "done" } else { "open" }.to_string(),
-                ]
-            }));
-        // Only offer `clear_done` when it would do something.
-        if let Some(action) = &self.clear_done {
-            action.set_available(self.items.iter().any(|t| t.done));
-        }
     }
 
     fn stats(&self) -> Stats {
@@ -139,12 +115,8 @@ impl Todos {
         }
     }
 
-    /// Apply a mutation, then sync the projection and repaint — the one path
-    /// both buttons and agent actions take.
-    fn mutate(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Self)) {
-        f(self);
-        self.sync();
-        cx.notify();
+    fn any_done(&self) -> bool {
+        self.items.iter().any(|t| t.done)
     }
 
     /// Resolve a 1-based index from the agent into a real slot, reporting a
@@ -180,7 +152,8 @@ impl Render for Todos {
                             .checked(t.done)
                             .label(t.text.clone())
                             .on_click(cx.listener(move |this, _: &bool, _, cx| {
-                                this.mutate(cx, |s| s.items[i].done = !s.items[i].done)
+                                this.items[i].done = !this.items[i].done;
+                                cx.notify();
                             })),
                     )
                     .suffix(move |_, _| {
@@ -191,9 +164,8 @@ impl Render for Todos {
                             .xsmall()
                             .on_click(move |_, _, cx| {
                                 entity.update(cx, |this, cx| {
-                                    this.mutate(cx, |s| {
-                                        s.items.remove(i);
-                                    })
+                                    this.items.remove(i);
+                                    cx.notify();
                                 });
                             })
                     })
@@ -229,12 +201,38 @@ impl Render for Todos {
     }
 }
 
+/// The same list, described for an agent. Rows are rebuilt from `items` every
+/// time, so there is no second copy to fall behind — and `enable` keeps
+/// `clear_done` out of `tools/list` while it would do nothing.
+impl Project for Todos {
+    fn project(&self, _cx: &App) -> Projection {
+        let stats = self.stats();
+        Projection::new()
+            .summary(format!(
+                "{} open / {} total",
+                stats.total - stats.done,
+                stats.total
+            ))
+            .block(Block::table(
+                ["#", "Task", "State"],
+                self.items.iter().enumerate().map(|(i, t)| {
+                    [
+                        (i + 1).to_string(),
+                        t.text.clone(),
+                        if t.done { "done" } else { "open" }.to_string(),
+                    ]
+                }),
+            ))
+            .enable("clear_done", self.any_done())
+    }
+}
+
 /// Register the agent-facing tools. Each becomes `{winId}__{name}`.
 ///
 /// Note the two handler shapes: [`on_entity_with`] for tools that take
 /// arguments (the `P` type drives the schema) and [`on_entity`] for those that
 /// do not.
-fn register_actions(win: &PvWindow, todos: &Entity<Todos>, cx: &mut App) {
+fn register_actions(win: &PvWindow, todos: &Entity<Todos>) {
     win.actions()
         .add("add", "Add a todo")
         .description("Append a new open item to the list.")
@@ -245,7 +243,8 @@ fn register_actions(win: &PvWindow, todos: &Entity<Todos>, cx: &mut App) {
             if text.is_empty() {
                 return Err(ActionError::field("text", "must not be empty"));
             }
-            this.mutate(cx, |s| s.items.push(Todo { text, done: false }));
+            this.items.push(Todo { text, done: false });
+            cx.notify();
             Ok(Outcome::message("added").with(this.stats()))
         }));
 
@@ -256,7 +255,8 @@ fn register_actions(win: &PvWindow, todos: &Entity<Todos>, cx: &mut App) {
         .returns::<Stats>()
         .on(on_entity_with(todos, |p: ByIndex, this, cx| {
             let i = this.slot(p.index)?;
-            this.mutate(cx, |s| s.items[i].done = !s.items[i].done);
+            this.items[i].done = !this.items[i].done;
+            cx.notify();
             Ok(Outcome::message("toggled").with(this.stats()))
         }));
 
@@ -268,27 +268,23 @@ fn register_actions(win: &PvWindow, todos: &Entity<Todos>, cx: &mut App) {
         .returns::<Stats>()
         .on(on_entity_with(todos, |p: ByIndex, this, cx| {
             let i = this.slot(p.index)?;
-            this.mutate(cx, |s| {
-                s.items.remove(i);
-            });
+            this.items.remove(i);
+            cx.notify();
             Ok(Outcome::message("removed").with(this.stats()))
         }));
 
-    // Parameterless, and hidden from `tools/list` until something is done.
-    let clear = win
-        .actions()
+    // Parameterless, and hidden from `tools/list` by `project` until something
+    // is done — no handle kept anywhere to make that happen.
+    win.actions()
         .add("clear_done", "Clear completed")
         .description("Drop every item already marked done.")
         .destructive()
         .returns::<Stats>()
-        .available(false)
         .on(on_entity(todos, |this, cx| {
-            this.mutate(cx, |s| s.items.retain(|t| !t.done));
+            this.items.retain(|t| !t.done);
+            cx.notify();
             Ok(Outcome::message("cleared").with(this.stats()))
         }));
-
-    // Hand the handle to the view so `sync` can keep its availability current.
-    todos.update(cx, |this, _| this.clear_done = Some(clear));
 }
 
 fn main() {
@@ -308,20 +304,18 @@ fn main() {
                 .install(cx);
 
             let win = papp.open("Todos");
-            win.set_summary("A todo list you can drive from the UI or an agent");
-            let table = win
-                .blocks()
-                .table(["#", "Task", "State"], Vec::<Vec<String>>::new());
 
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(size(px(360.), px(320.)), cx)),
                 ..Default::default()
             };
             cx.open_window(options, move |window, cx| {
-                window.set_window_title("Todos");
-                let todos = cx.new(|cx| Todos::new(window, cx, table));
+                let todos = cx.new(|cx| Todos::new(window, cx));
 
-                register_actions(&win, &todos, cx);
+                // Actions first: the first projection switches `clear_done`, and
+                // a switch for an action that does not exist yet is a no-op.
+                register_actions(&win, &todos);
+                win.attach(&todos, window, cx);
 
                 cx.new(|cx| Root::new(todos, window, cx))
             })

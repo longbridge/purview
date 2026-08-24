@@ -16,7 +16,8 @@
 //!   receives **no** `&mut App`. To touch the UI it captures a [`PvUi`] and
 //!   hops back with `ui.run(|app| …).await` — the escape hatch for handlers
 //!   that must do real async work first;
-//! - **`text` and `media` blocks** for a summary line and a status badge.
+//! - **`text` and `media` blocks** for a summary line and a status badge, both
+//!   described in [`Project::project`] alongside the table.
 
 use std::{
     sync::{
@@ -32,9 +33,7 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
-use purview_gpui::{
-    ActionError, Bridge, Outcome, PvTable, PvText, PvUi, PvWindow, on_entity, on_entity_with,
-};
+use purview_gpui::prelude::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -62,42 +61,17 @@ struct Event {
 
 struct Dashboard {
     events: Vec<Event>,
-    /// First row currently mirrored into the projection.
+    /// First row the projection exposes.
     offset: usize,
     running: bool,
-    table: PvTable,
-    summary: PvText,
 }
 
 impl Dashboard {
-    /// Mirror one page of the log. The projection stays small no matter how big
-    /// `events` grows; `set_truncation` tells the agent what it is looking at.
-    fn sync(&self) {
+    /// The half-open range of rows currently on show, for the screen and for
+    /// the projection alike.
+    fn page(&self) -> (usize, usize) {
         let end = (self.offset + PAGE).min(self.events.len());
-        let start = self.offset.min(end);
-
-        self.table.set_rows(
-            self.events[start..end]
-                .iter()
-                .map(|e| [e.seq.to_string(), e.kind.to_string()]),
-        );
-        // Replacing the rows does not adjust `total`, so restate it here.
-        self.table
-            .set_truncation(start as u64, self.events.len() as u64);
-
-        self.summary.set(format!(
-            "{} events, showing {}–{}{}",
-            self.events.len(),
-            start,
-            end,
-            if self.running { "" } else { " (paused)" }
-        ));
-    }
-
-    fn mutate(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Self)) {
-        f(self);
-        self.sync();
-        cx.notify();
+        (self.offset.min(end), end)
     }
 
     fn push_event(&mut self, cx: &mut Context<Self>) {
@@ -108,14 +82,15 @@ impl Dashboard {
             2 => "write",
             _ => "logout",
         };
-        self.mutate(cx, |s| s.events.push(Event { seq, kind }));
+        self.events.push(Event { seq, kind });
+        cx.notify();
     }
 }
 
 impl Render for Dashboard {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let end = (self.offset + PAGE).min(self.events.len());
-        let rows: Vec<_> = self.events[self.offset.min(end)..end]
+        let (start, end) = self.page();
+        let rows: Vec<_> = self.events[start..end]
             .iter()
             .map(|e| format!("{:>4}  {}", e.seq, e.kind))
             .collect();
@@ -142,28 +117,70 @@ impl Render for Dashboard {
                             .primary()
                             .label(if self.running { "pause" } else { "resume" })
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.mutate(cx, |s| s.running = !s.running)
+                                this.running = !this.running;
+                                cx.notify();
                             })),
                     )
                     .child(Button::new("prev").label("<").on_click(cx.listener(
                         |this, _, _, cx| {
-                            this.mutate(cx, |s| s.offset = s.offset.saturating_sub(PAGE))
+                            this.offset = this.offset.saturating_sub(PAGE);
+                            cx.notify();
                         },
                     )))
                     .child(Button::new("next").label(">").on_click(cx.listener(
                         |this, _, _, cx| {
-                            this.mutate(cx, |s| {
-                                if s.offset + PAGE < s.events.len() {
-                                    s.offset += PAGE;
-                                }
-                            })
+                            if this.offset + PAGE < this.events.len() {
+                                this.offset += PAGE;
+                            }
+                            cx.notify();
                         },
                     ))),
             )
     }
 }
 
-fn register_actions(win: &PvWindow, dash: &Entity<Dashboard>, ui: PvUi) {
+/// The log as an agent sees it: one page of rows, plus what page that is.
+///
+/// `table_truncated` is how a collection stays agent-readable however big it
+/// grows (§9) — the projection carries `PAGE` rows and the offset/total that
+/// place them in the whole.
+impl Project for Dashboard {
+    fn project(&self, _cx: &App) -> Projection {
+        let (start, end) = self.page();
+        Projection::new()
+            .summary("A live event feed with a paged table")
+            .block(Block::text(format!(
+                "{} events, showing {}–{}{}",
+                self.events.len(),
+                start,
+                end,
+                if self.running { "" } else { " (paused)" }
+            )))
+            .block(Block::table_truncated(
+                ["Seq", "Kind"],
+                self.events[start..end]
+                    .iter()
+                    .map(|e| [e.seq.to_string(), e.kind.to_string()]),
+                start as u64,
+                self.events.len() as u64,
+            ))
+            // A `media` block carries an image for the agent; a `data:` URL
+            // keeps the example self-contained (1x1 transparent GIF).
+            .block(
+                Block::media(
+                    "image/gif",
+                    "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==",
+                )
+                .with_alt(if self.running {
+                    "Status badge: feed is live"
+                } else {
+                    "Status badge: feed is paused"
+                }),
+            )
+    }
+}
+
+fn register_actions(win: &PvWindow, dash: &Entity<Dashboard>, cx: &mut App) {
     win.actions()
         .add("page", "Show a page")
         .description("Move the projected window of rows to start at `offset`.")
@@ -176,7 +193,8 @@ fn register_actions(win: &PvWindow, dash: &Entity<Dashboard>, ui: PvUi) {
                     format!("must be <= {}", this.events.len()),
                 ));
             }
-            this.mutate(cx, |s| s.offset = p.offset);
+            this.offset = p.offset;
+            cx.notify();
             Ok(Outcome::message(format!("showing from {}", p.offset)))
         }));
 
@@ -184,8 +202,9 @@ fn register_actions(win: &PvWindow, dash: &Entity<Dashboard>, ui: PvUi) {
         .add("pause", "Pause or resume")
         .description("Stop or restart the event feed.")
         .on(on_entity(dash, |this, cx| {
-            this.mutate(cx, |s| s.running = !s.running);
-            Ok::<_, ActionError>(Outcome::message(if this.running {
+            this.running = !this.running;
+            cx.notify();
+            Ok(Outcome::message(if this.running {
                 "resumed"
             } else {
                 "paused"
@@ -195,6 +214,9 @@ fn register_actions(win: &PvWindow, dash: &Entity<Dashboard>, ui: PvUi) {
     // An async tool: it runs on tokio, so it gets no `&mut App`. Real async work
     // would go here (an HTTP call, a DB query); to read or touch the UI it hops
     // back to the main thread through the captured `Ui<App>`.
+    // The main-thread proxy comes from the installed bridge, so it does not
+    // have to be threaded in from `main`.
+    let ui = cx.purview().ui();
     let counter = Arc::new(AtomicUsize::new(0));
     // The async closure is `'static`, so it owns its captures rather than
     // borrowing the caller's `&Entity`.
@@ -246,39 +268,24 @@ fn main() {
                 .install(cx);
 
             let win = papp.open("Dashboard");
-            win.set_summary("A live event feed with a paged table");
-            let summary = win.blocks().text("starting up");
-            let table =
-                win.blocks()
-                    .table_truncated(["Seq", "Kind"], Vec::<Vec<String>>::new(), 0, 0);
-            // A `media` block carries an image for the agent; a `data:` URL keeps
-            // the example self-contained (1x1 transparent GIF).
-            let badge = win.blocks().media(
-                "image/gif",
-                "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==",
-            );
-            badge.set_alt("Status badge: feed is live");
-
-            let ui = papp.ui();
 
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(size(px(340.), px(360.)), cx)),
                 ..Default::default()
             };
             cx.open_window(options, move |window, cx| {
-                window.set_window_title("Dashboard");
                 let dash = cx.new(|_| Dashboard {
                     events: Vec::new(),
                     offset: 0,
                     running: true,
-                    table,
-                    summary,
                 });
 
-                register_actions(&win, &dash, ui);
+                register_actions(&win, &dash, cx);
+                win.attach(&dash, window, cx);
 
                 // The feed: data that moves without any agent involvement. Each
-                // tick updates the real state and the projection together.
+                // tick calls `cx.notify()`, which repaints the window and
+                // re-describes the projection in the same breath.
                 let ticker = dash.clone();
                 cx.spawn(async move |cx| {
                     loop {
