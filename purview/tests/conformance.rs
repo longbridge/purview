@@ -169,6 +169,25 @@ fn bulk_replace_is_one_version_bump() {
     assert!(json.contains("\"Item\""));
 }
 
+#[test]
+fn replacing_a_block_with_an_equal_one_is_a_no_op() {
+    let (_bridge, app) = GuiBridge::headless().build();
+    let win = app.open("Doc");
+    let body = win.blocks().text("hello");
+    let badge = win.blocks().media("image/png", "https://example.com/a.png");
+
+    // Replacing a whole block follows the same rule as writing one field: only
+    // a real change bumps the version. Without it every repaint that rewrote
+    // the same text would invalidate the agent's `expectedVersion`.
+    let steady = version_of(&app);
+    body.set("hello");
+    badge.set("image/png", "https://example.com/a.png");
+    assert_eq!(version_of(&app), steady);
+
+    body.set("goodbye");
+    assert_eq!(version_of(&app), steady + 1);
+}
+
 /// The single window's current `version`.
 fn version_of(app: &purview::AppHandle) -> i64 {
     app.snapshot().windows[0].version

@@ -33,7 +33,7 @@ pub enum Severity {
 }
 
 /// A single key/value item inside a `fields` block.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Field {
     /// Human-readable field label.
@@ -97,7 +97,7 @@ where
 /// agent interop. This is the single documented exception to the
 /// the repo's `docs/code-style.md` "no tag=\"type\"" rule (that rule targets
 /// WASM binary size and does not apply to this server crate).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",

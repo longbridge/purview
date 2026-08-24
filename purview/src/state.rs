@@ -379,12 +379,13 @@ impl WindowState {
     }
 
     /// Replace an existing block in place, keeping its id.
+    ///
+    /// The id is copied onto the incoming block first, so the comparison that
+    /// follows is about content alone — replacing a block with an equal one is
+    /// a no-op, like every other write.
     pub(crate) fn replace_block(&mut self, block_id: &str, mut block: Block) -> bool {
         block.set_id(block_id.to_string());
-        self.edit(block_id, move |slot| {
-            *slot = block;
-            true
-        })
+        self.edit(block_id, move |slot| replace_if_new(slot, block))
     }
 
     pub(crate) fn set_summary(&mut self, summary: Option<String>) -> bool {
