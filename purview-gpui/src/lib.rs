@@ -46,7 +46,7 @@ mod window;
 
 pub use aliases::*;
 pub use ext::PurviewAppExt;
-pub use handler::{on_entity, on_entity_with};
+pub use handler::{in_window, on_entity, on_entity_with};
 pub use install::{BoundBridge, Bridge, HttpBridge};
 pub use project::Project;
 pub use window::{PvApp, PvWindow};

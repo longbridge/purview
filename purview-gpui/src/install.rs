@@ -8,7 +8,7 @@ use std::{
     net::{SocketAddr, ToSocketAddrs},
 };
 
-use gpui::{App, Global, Subscription};
+use gpui::{AnyWindowHandle, App, EntityId, Global, Subscription};
 use purview::{AppHandle, BoundHttp, GuiBridge, RunningBridge};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -236,6 +236,11 @@ pub(crate) struct Installed {
 /// Dropping a record unsubscribes both halves, so replacing it re-attaches
 /// cleanly and removing it on close leaves nothing behind.
 pub(crate) struct Attached {
+    /// The view whose projection this is — what
+    /// [`in_window`](crate::in_window) looks up.
+    pub(crate) entity: EntityId,
+    /// The real window showing it.
+    pub(crate) window: AnyWindowHandle,
     /// Re-describes the projection after every `cx.notify()`.
     pub(crate) _projection: Subscription,
     /// Retires the projection when the real window goes away.

@@ -45,13 +45,15 @@ impl PvWindow {
     /// Tie this projected window to the real gpui window showing it, and to the
     /// view that owns its state.
     ///
-    /// Three things, because they are one thing — a projected window and the
+    /// Four things, because they are one thing — a projected window and the
     /// real window are the same window, and this is where that is stated:
     ///
     /// 1. the real window takes its title from the projection, rather than
     ///    being told separately and left to drift;
     /// 2. the projection is described now, and again after every `cx.notify()`;
-    /// 3. when the real window closes, the projection is retired.
+    /// 3. when the real window closes, the projection is retired;
+    /// 4. the pairing is recorded, so a handler can reach the real window with
+    ///    [`in_window`](crate::in_window).
     ///
     /// Nothing is returned. gpui's observe APIs hand back a [`Subscription`]
     /// because gpui cannot know who should own it; here it is known — the
@@ -107,6 +109,8 @@ impl PvWindow {
         cx.global_mut::<Installed>().attached.insert(
             self.id().to_string(),
             Attached {
+                entity: entity.entity_id(),
+                window: handle,
                 _projection: projection,
                 _closed: closed,
             },
