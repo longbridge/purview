@@ -193,9 +193,12 @@ fn install(
     addr: Option<SocketAddr>,
     mut rx: UnboundedReceiver<Posted>,
 ) -> PvApp {
-    debug_assert!(
+    // Not a debug assertion: in release a second install would quietly replace
+    // the global, stopping the first bridge and leaving its windows projected
+    // by nothing while their handles still look alive.
+    assert!(
         cx.try_global::<Installed>().is_none(),
-        "purview-gpui: install a bridge only once per App"
+        "purview-gpui: a bridge is already installed on this App — install one per App"
     );
 
     // The handle lives in a gpui Global, so its lifetime is exactly the `App`'s

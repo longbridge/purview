@@ -41,6 +41,7 @@ mod aliases;
 mod ext;
 mod handler;
 mod install;
+pub mod prelude;
 mod project;
 mod window;
 
