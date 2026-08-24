@@ -3,11 +3,12 @@
 //! [`AppHandle`].
 
 use std::{
+    collections::HashMap,
     io,
     net::{SocketAddr, ToSocketAddrs},
 };
 
-use gpui::{App, Global};
+use gpui::{App, Global, Subscription};
 use purview::{AppHandle, BoundHttp, GuiBridge, RunningBridge};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -203,6 +204,7 @@ fn install(
     cx.set_global(Installed {
         app: app.clone(),
         addr,
+        attached: HashMap::new(),
         _running: running,
     });
 
@@ -223,7 +225,21 @@ pub(crate) struct Installed {
     pub(crate) app: PvApp,
     /// The served address, for an HTTP bridge; `None` for stdio.
     pub(crate) addr: Option<SocketAddr>,
+    /// One record per attached window, keyed by `winId`.
+    pub(crate) attached: HashMap<String, Attached>,
     _running: RunningBridge,
+}
+
+/// What ties one projected window to the real gpui window showing it, from
+/// [`PvWindow::attach`](crate::PvWindow::attach).
+///
+/// Dropping a record unsubscribes both halves, so replacing it re-attaches
+/// cleanly and removing it on close leaves nothing behind.
+pub(crate) struct Attached {
+    /// Re-describes the projection after every `cx.notify()`.
+    pub(crate) _projection: Subscription,
+    /// Retires the projection when the real window goes away.
+    pub(crate) _closed: Subscription,
 }
 
 impl Global for Installed {}
