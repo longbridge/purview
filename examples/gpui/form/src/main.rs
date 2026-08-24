@@ -46,6 +46,11 @@ use purview_gpui::prelude::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// Every example binds this same address, so one MCP client config reaches
+/// whichever one is running. Pass port 0 instead and the OS picks a free one;
+/// `local_addr()` is then what to print.
+const MCP_ADDR: &str = "127.0.0.1:8931";
+
 /// How far the amount's stepper buttons move per click.
 const STEP: i64 = 10;
 
@@ -485,16 +490,19 @@ fn main() {
         .run(|cx: &mut App| {
             gpui_component::init(cx);
 
-            let papp = Bridge::new()
+            let bound = Bridge::new()
                 .instructions_append(
                     "A money-transfer form. Use fill to set fields and submit to validate. \
                      Submitting opens a confirmation modal; while it is open the form's own \
                      tools are not offered — call confirm or cancel on the modal window.",
                 )
                 .http()
-                .bind("127.0.0.1:8933")
-                .expect("bind the MCP port")
-                .install(cx);
+                .bind(MCP_ADDR)
+                .expect("bind the MCP port");
+            // Every example binds the same address, so one client config
+            // reaches whichever one is running.
+            println!("MCP endpoint: http://{}", bound.local_addr());
+            let papp = bound.install(cx);
 
             let win = papp.open("Transfer");
 

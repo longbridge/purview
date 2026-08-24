@@ -32,6 +32,11 @@ use purview_gpui::prelude::*;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+/// Every example binds this same address, so one MCP client config reaches
+/// whichever one is running. Pass port 0 instead and the OS picks a free one;
+/// `local_addr()` is then what to print.
+const MCP_ADDR: &str = "127.0.0.1:8931";
+
 /// Arguments for the library's `open` tool.
 #[derive(Deserialize, JsonSchema)]
 struct Open {
@@ -235,16 +240,19 @@ fn main() {
         .run(|cx: &mut App| {
             gpui_component::init(cx);
 
-            let papp = Bridge::new()
+            let bound = Bridge::new()
                 .instructions_append(
                     "A document workspace. The library window opens documents; each becomes its \
                      own window with its own append/clear tools. Read app://windows to see every \
                      open document and which windows are operable.",
                 )
                 .http()
-                .bind("127.0.0.1:8935")
-                .expect("bind the MCP port")
-                .install(cx);
+                .bind(MCP_ADDR)
+                .expect("bind the MCP port");
+            // Every example binds the same address, so one client config
+            // reaches whichever one is running.
+            println!("MCP endpoint: http://{}", bound.local_addr());
+            let papp = bound.install(cx);
 
             let win = papp.open("Library");
 

@@ -16,6 +16,11 @@ use gpui_component::{
 };
 use purview_gpui::prelude::*;
 
+/// Every example binds this same address, so one MCP client config reaches
+/// whichever one is running. Pass port 0 instead and the OS picks a free one;
+/// `local_addr()` is then what to print.
+const MCP_ADDR: &str = "127.0.0.1:8931";
+
 /// The real gpui view — and nothing else. There is no handle to a projected
 /// block on it, because the projection is a function of this state rather than
 /// a second copy of it that has to be kept in step.
@@ -98,12 +103,12 @@ fn main() {
             // `http()` is where HTTP-only settings live — a bearer token, say.
             //
             // Binding is its own step because that is where the address becomes
-            // knowable: pass port 0 and the OS picks one, and `local_addr()` is
-            // then what to print, show in the UI, or hand to a client.
+            // knowable, and `local_addr()` is then what to print, show in the
+            // UI, or hand to a client.
             let bound = Bridge::new()
                 .instructions_append("A single-window counter. Use increment/decrement.")
                 .http()
-                .bind("127.0.0.1:8931")
+                .bind(MCP_ADDR)
                 .expect("bind the MCP port");
             println!("MCP endpoint: http://{}", bound.local_addr());
             let papp = bound.install(cx);

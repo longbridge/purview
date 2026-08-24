@@ -6,17 +6,25 @@ They integrate via [`purview-gpui`](../purview-gpui), which hides the bridge
 glue: `Bridge::http().install(..)` wires the channel, poster, background MCP server,
 main-thread drain loop, and keep-alive in one chain.
 
-Each serves MCP over Streamable HTTP on its own port, so several can run at once.
-Point an MCP client at the endpoint, read `app://windows`, then call the tools —
-every window's actions are exposed as `{winId}__{action}`.
+Every example serves MCP over Streamable HTTP at the **same** address —
+`http://127.0.0.1:8931` — and prints it to stdout on startup:
 
-| Example | Port | Demonstrates |
-| --- | --- | --- |
-| [`gpui/counter`](gpui/counter) | 8931 | The smallest end-to-end integration |
-| [`gpui/todo`](gpui/todo) | 8932 | Collections, parameterized tools, validation, dynamic availability |
-| [`gpui/form`](gpui/form) | 8933 | Modal chains collapsing the operable set, redaction |
-| [`gpui/dashboard`](gpui/dashboard) | 8934 | Self-updating state, truncation, `async` handlers |
-| [`gpui/multi-window`](gpui/multi-window) | 8935 | Windows created at runtime, each with its own tools |
+```
+MCP endpoint: http://127.0.0.1:8931
+```
+
+So one MCP client config reaches whichever example is running; run them one at a
+time, since the second to start fails to bind the port. Point a client at the
+endpoint, read `app://windows`, then call the tools — every window's actions are
+exposed as `{winId}__{action}`.
+
+| Example | Demonstrates |
+| --- | --- |
+| [`gpui/counter`](gpui/counter) | The smallest end-to-end integration |
+| [`gpui/todo`](gpui/todo) | Collections, parameterized tools, validation, dynamic availability |
+| [`gpui/form`](gpui/form) | Modal chains collapsing the operable set, redaction |
+| [`gpui/dashboard`](gpui/dashboard) | Self-updating state, truncation, `async` handlers |
+| [`gpui/multi-window`](gpui/multi-window) | Windows created at runtime, each with its own tools |
 
 ## `gpui/counter`
 

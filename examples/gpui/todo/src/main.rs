@@ -34,6 +34,11 @@ use purview_gpui::prelude::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// Every example binds this same address, so one MCP client config reaches
+/// whichever one is running. Pass port 0 instead and the OS picks a free one;
+/// `local_addr()` is then what to print.
+const MCP_ADDR: &str = "127.0.0.1:8931";
+
 /// Parameters for the `add` tool. `JsonSchema` generates the `inputSchema` the
 /// agent reads; `Deserialize` decodes the incoming arguments.
 #[derive(Deserialize, JsonSchema)]
@@ -293,15 +298,18 @@ fn main() {
         .run(|cx: &mut App| {
             gpui_component::init(cx);
 
-            let papp = Bridge::new()
+            let bound = Bridge::new()
                 .instructions_append(
                     "A todo list. Read app://windows for the current rows, then use \
                      add/toggle/remove/clear_done. Row numbers in the table are 1-based.",
                 )
                 .http()
-                .bind("127.0.0.1:8932")
-                .expect("bind the MCP port")
-                .install(cx);
+                .bind(MCP_ADDR)
+                .expect("bind the MCP port");
+            // Every example binds the same address, so one client config
+            // reaches whichever one is running.
+            println!("MCP endpoint: http://{}", bound.local_addr());
+            let papp = bound.install(cx);
 
             let win = papp.open("Todos");
 
