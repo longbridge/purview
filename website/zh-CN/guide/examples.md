@@ -47,9 +47,9 @@ cargo run -p gpui-multi-window # {winId}__open {"title": "Notes"}
 ## 你自己集成时的检查清单
 
 1. **在活跃上下文存在的地方安装 bridge**——对 gpui 而言，就是在 `Application::run` 内部。
-2. **描述每个窗口**，并保留后续需要用到的内容块句柄。
-3. **每个视图写一个 sync 方法**，并在每次变更后调用它。绝不在其他任何地方写投影。
+2. **把投影做成状态的函数**——在 gpui 上就是 `impl Project` 加 `win.attach(&view, window, cx)`。宿主给不出变更信号时，才保留内容块句柄并改写一个 `sync()` 方法。
+3. **绝不在其他任何地方写投影**，尤其不要在动作处理器里写。
 4. **注册动作**，让它们调用与按钮完全相同的代码。
-5. **用 `set_available` 隐藏当前不可调用的动作**，并确保模态总有办法被关闭。
+5. **隐藏当前不可调用的动作**——在 gpui 上用 `Projection::enable`，其他情况用 `set_available`——并确保模态总有办法被关闭。
 
 关于报文格式（wire format）与规范性要求，请参见[协议规范](/zh-CN/spec/)。

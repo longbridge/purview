@@ -78,11 +78,19 @@ let clear = win.actions().add("clear_done", "Clear completed")
     .available(false)                       // hidden until useful
     .on(on_ui(|| Ok::<_, ActionError>("cleared")));
 
-// In sync(), as state changes:
+// Wherever state changes:
 clear.set_available(self.items.iter().any(|t| t.done));
 ```
 
 `ActionHandle` also has `set_title`, `set_description` and `remove`.
+
+Where the window is described rather than patched, availability is part of that description and no handle is kept at all:
+
+```rust
+Projection::new()
+    .block(Block::table(["#", "Task"], rows))
+    .enable("clear_done", self.items.iter().any(|t| t.done))
+```
 
 ::: tip Why bother
 An agent that only ever sees callable tools does not need to guess, and cannot waste a turn on an action that would fail.

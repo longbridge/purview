@@ -47,9 +47,9 @@ Every tool is named `{winId}__{action}`; read `app://windows` for the current `w
 ## A checklist for your own integration
 
 1. **Install the bridge** where the live context exists — for gpui, inside `Application::run`.
-2. **Describe each window** and keep the block handles you will need.
-3. **Write one sync method** per view and call it after every mutation. Never write the projection anywhere else.
+2. **Make the projection a function of your state** — on gpui, `impl Project` and `win.attach(&view, window, cx)`. Where your host cannot signal a change, keep the block handles and write one `sync()` method instead.
+3. **Never write the projection anywhere else**, and least of all from an action handler.
 4. **Register actions** that call the same code your buttons do.
-5. **Hide what is not callable** with `set_available`, and make sure modals can be dismissed.
+5. **Hide what is not callable** — `Projection::enable` on gpui, `set_available` otherwise — and make sure modals can be dismissed.
 
 For the wire format and normative requirements, see the [protocol specification](/spec/).

@@ -34,7 +34,7 @@ serde = { version = "1", features = ["derive"] }
 
 ## One-call setup
 
-Call `Bridge` inside `Application::run`, where the live `App` is in hand. It returns a `purview::AppHandle<App>` — from there you are back to the core API.
+Call `Bridge` inside `Application::run`, where the live `App` is in hand. It returns a `PvApp`, from which you open windows.
 
 ```rust
 use gpui::*;
@@ -49,9 +49,8 @@ fn main() {
             .expect("bind the MCP port")
             .install(cx);
 
-        // `papp` is a purview::AppHandle<App> — describe windows as usual.
+        // `papp` is a PvApp; a window's content is described, not assembled.
         let win = papp.open("Counter");
-        win.set_summary("A counter you can drive from the UI or an agent");
     });
 }
 ```
@@ -71,8 +70,8 @@ fn main() {
 | On `BoundBridge` | Does |
 | --- | --- |
 | `.local_addr()` | The address bound — a `SocketAddr`, not an `Option`. Pass port `0` and this is how you learn what the OS chose |
-| `.install(cx)` | Serves on a background thread and returns the `AppHandle`. Cannot fail |
-| `.app()` | The `AppHandle` *before* the server starts, if you want to declare windows first |
+| `.install(cx)` | Serves on a background thread and returns the `PvApp`. Cannot fail |
+| `.app()` | The `PvApp` *before* the server starts, if you want to declare windows first |
 
 ::: tip Why it is two steps
 `bind` is separate so that `local_addr()` exists before anything is serving — that is what makes port `0` usable. It also collects the only failure into one place, which is why `install` has no `Result` and no panicking twin.
@@ -87,7 +86,48 @@ Declaring windows through `.app()` and installing afterwards means the projectio
 The `Send` channel, the poster, `build()`, the background server, and the main-thread drain loop. The `RunningBridge` is stashed in a gpui **global**, so its lifetime is exactly the `App`'s: the server stops gracefully when your app tears down, and there is no handle for you to accidentally drop.
 
 ::: tip Install once per App
-A second install would replace the first and stop its server; a `debug_assert` catches it in development.
+A second install would replace the first and stop its server, leaving its windows projected by nothing while their handles still look alive. It panics instead, in every build.
+:::
+
+## Describing a window
+
+`Project` is to an agent what `Render` is to a person: a pure function from the view's state to what the other side sees. `attach` runs it on the very signal that repaints the window.
+
+```rust
+impl Project for Todos {
+    fn project(&self, _cx: &App) -> Projection {
+        Projection::new()
+            .summary(format!("{} open", self.open()))
+            .block(Block::table(["#", "Task", "State"], self.rows()))
+            .enable("clear_done", self.items.iter().any(|t| t.done))
+    }
+}
+
+cx.open_window(options, move |window, cx| {
+    let todos = cx.new(|cx| Todos::new(window, cx));
+    register_actions(&win, &todos);          // actions first — see below
+    win.attach(&todos, window, cx);
+    cx.new(|cx| Root::new(todos, window, cx))
+})
+```
+
+`attach` ties the projected window to the real one, which is four things because they are one thing:
+
+| It does | So that |
+| --- | --- |
+| Gives the real window the projection's title | The title is stated once, not given twice and left to drift |
+| Describes the projection now, and after every `cx.notify()` | What the person sees and what the agent reads are one description produced at one moment |
+| Retires the projection when the real window closes | The agent stops being offered tools for a window nobody can see |
+| Records the pairing | An agent-driven handler can reach a real `&mut Window` — see [`in_window`](#reaching-the-real-window) |
+
+::: tip Register actions before attaching
+`attach` describes the first projection, so a `.enable("name", …)` naming an action that has not been registered yet is a no-op, like any other unknown name.
+:::
+
+Nothing is returned. gpui's observe APIs hand back a `Subscription` because gpui cannot know who should own it; here it is known — it belongs to this window — and handing it over would offer a choice with one right answer plus a trap, since dropping a `Subscription` unsubscribes. Attaching the same window twice replaces the first attachment.
+
+::: warning What this replaces
+Without `Project`, a view keeps a handle per projected block and a `sync` method it must remember to call. See [Windows & blocks](./windows#two-ways-to-keep-a-window-current) for why that layer still exists, and when it is the right one.
 :::
 
 ## Entity handlers
@@ -108,18 +148,19 @@ win.actions().add("increment", "Increment").on(on_ui(move |app: &mut App| {
 ```rust
 use purview_gpui::{on_entity, on_entity_with};
 
-// No parameters:
+// No parameters. The error type is fixed, so `Ok(..)` needs no turbofish:
 win.actions().add("increment", "Increment").on(on_entity(&counter, |c, cx| {
     c.bump(1, cx);
-    Ok::<_, ActionError>(Outcome::message(format!("count = {}", c.count)))
+    Ok(Outcome::message(format!("count = {}", c.count)))
 }));
 
 // With parameters — pair it with .params::<T>() so the schema matches:
 win.actions().add("add", "Add a todo")
     .params::<Add>()
     .on(on_entity_with(&todos, |p: Add, this, cx| {
-        this.mutate(cx, |s| s.items.push(Todo::new(p.text)));
-        Ok::<_, ActionError>(Outcome::message("added"))
+        this.items.push(Todo::new(p.text));
+        cx.notify();                       // the projection follows from here
+        Ok(Outcome::message("added"))
     }));
 ```
 
@@ -127,30 +168,55 @@ win.actions().add("add", "Add a todo")
 `on_entity` targets exactly one entity. A handler that touches several, or reads a global first, should use plain `on_ui(|cx: &mut App| …)` — always available.
 :::
 
+## Reaching the real window
+
+An agent-driven action arrives with a bare `&mut App` and no window, so anything that touches a real widget — writing into an `InputState`, raising a dialog, pushing a notification — needs one from somewhere. `attach` recorded which real window shows which view, and `in_window` is that lookup plus the update:
+
+```rust
+win.actions().add("fill", "Fill fields").params::<Fill>()
+    .on(on_entity_with(&form, |p: Fill, this, cx| {
+        let me = cx.entity();
+        in_window(&me, cx, |window, cx| this.write(p, window, cx))?;
+        Ok(Outcome::message("updated"))
+    }));
+```
+
+It is keyed on the **entity**, not on the window the action belongs to, which is what the awkward case needs: a confirmation modal's `confirm` tool acts on the form behind it and wants the form's window — the modal has no real window at all.
+
+::: warning Where to call it
+Call it where you have no window. A click already holds one, and gpui will not re-enter a window that is already checked out; from a click, pass the `&mut Window` you were given. If the view was never attached, or its window is gone, you get `window_not_found`.
+:::
+
 ## Type aliases
 
-Every Purview handle is generic over `Cx`. For gpui that is always `App`, so the crate ships aliases — which also resolves the clash between `purview::Window` and `gpui::Window`:
+Every Purview handle is generic over `Cx`. For gpui that is always `App`, so the crate fixes it — and resolves the clash between `purview::Window` and `gpui::Window`:
 
-| Alias | Is |
+| Name | Is |
 | --- | --- |
-| `PvApp` | `AppHandle<App>` |
-| `PvWindow` | `Window<App>` — no clash with `gpui::Window` |
-| `PvFields`, `PvTable`, `PvList`, `PvText`, `PvNotice`, `PvMedia`, `PvBlock` | The block handles |
-| `PvAction`, `PvBlockRef`, `PvBlocks<'a>`, `PvActions<'a>` | The rest |
+| `PvApp` | A newtype over `AppHandle<App>` |
+| `PvWindow` | A newtype over `Window<App>` — no clash with `gpui::Window` |
+| `PvActions<'a>`, `PvAction` | Aliases for `Actions<'a, App>` and `ActionHandle<App>` |
 | `PvUi` | `Ui<App>` — what an `async` handler captures to hop back |
 
-The crate also re-exports Purview's non-generic types (`ActionError`, `Outcome`, `Severity`, `Block`, `Field`, `NoArgs`, `on_ui`), none of which clash with gpui — so `use purview_gpui::*;` is safe next to `use gpui::*;`.
+`PvApp` and `PvWindow` wrap rather than alias, on purpose. The core crate carries two ways to keep a window current, and gpui only wants one of them (see [Windows & blocks](./windows#two-ways-to-keep-a-window-current)); an alias could not deliver that, because `Window::blocks` is an inherent method and stays callable however carefully the handle types are hidden. The imperative layer is one deliberate `into_core()` away when you mean it.
+
+The crate also re-exports Purview's non-generic types (`Projection`, `Block`, `Field`, `Severity`, `ActionError`, `Outcome`, `NoArgs`, `on_ui`), none of which clash with gpui. `purview_gpui::prelude::*` is all of the above in one line:
+
+```rust
+use gpui::*;
+use purview_gpui::prelude::*;
+```
 
 ## `cx.purview()`
 
-`PurviewAppExt` reads the installed handle back out of the global. Because `Context<V>` derefs to `App`, it works inside any view or handler — so a window can open another without anyone threading an `AppHandle` through constructors:
+`PurviewAppExt` reads the installed handle back out of the global. Because `Context<V>` derefs to `App`, it works inside any view or handler — so a window can open another without anyone threading a handle through constructors:
 
 ```rust
 use purview_gpui::PurviewAppExt;
 
 // Inside a cx.listener, or any handler with &mut App:
 let detail = cx.purview().open("Detail");
-detail.set_summary("Opened on demand");
+detail.set_projection(Projection::new().summary("Opened on demand"));
 
 // Non-panicking variant when a bridge may not be installed:
 if let Some(app) = cx.try_purview() { /* … */ }

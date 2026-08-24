@@ -39,6 +39,10 @@ async fn main() -> Result<(), purview::ServeError> {
 
 That is the whole shape of every integration: **build → describe → register → serve**. Everything else in this guide fills in those four steps.
 
+::: tip If your host signals change
+The projection above is patched through the handle you kept, which is the right shape for a host that cannot tell you when state moved. Where it can — gpui's `cx.notify()`, or any observer you can hook — describe the window from state instead with `win.set_projection(..)`: one write, nothing to forget. See [Windows & blocks](./windows#two-ways-to-keep-a-window-current).
+:::
+
 ## What the agent sees
 
 The projection is served as a single resource, `app://windows`, plus one tool per window action named `{winId}__{action}`. Nothing else is exposed, and you never assemble either by hand.

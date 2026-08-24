@@ -20,6 +20,10 @@ let (bridge, app) = GuiBridge::builder(move |task: Box<dyn FnOnce(&mut MyCx) + S
 | GTK | `glib::idle_add` |
 | egui | 入队，在重绘时排空 |
 
+::: tip 还有一个值得问的问题
+你的工具包会告诉你状态变了吗？如果会——一个信号、一个观察者、一个重绘钩子——那就用 `win.set_projection(..)` 从状态描述整个窗口，而不是去修补内容块句柄：一次写入，没有东西需要记着。`purview-gpui` 就是把这个想法接到 `cx.notify()` 上；见[窗口与内容块](./windows#让投影跟上状态的两条路)。
+:::
+
 ::: tip `Send` 的巧妙之处
 `Cx` 只被携带在投递闭包的装箱类型内部，因此即使 `Cx` 本身不是 `Send`，`GuiBridge<Cx>` 以及所有句柄依然是 `Send + Sync`。正是这一点让服务端能跑在后台线程上，而你的上下文从不离开主线程。
 :::

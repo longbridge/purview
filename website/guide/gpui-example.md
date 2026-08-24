@@ -5,19 +5,16 @@ A full counter — real gpui view, projected window, and both drivers in sync. T
 ```rust
 use gpui::*;
 use gpui_component::{Root, button::{Button, ButtonVariants as _}, h_flex, v_flex};
-use purview_gpui::{ActionError, Bridge, Outcome, PvFields, PvWindow, on_entity};
+use purview_gpui::prelude::*;
 
 struct Counter {
-    count: i64,
-    field: PvFields,   // the projection handle lives in the view
+    count: i64,   // the whole state; nothing projected is stored here
 }
 
 impl Counter {
-    /// The single mutation path: real state and projection move together.
     fn bump(&mut self, delta: i64, cx: &mut Context<Self>) {
         self.count += delta;
-        self.field.set("Count", self.count);
-        cx.notify();
+        cx.notify();   // repaints the window and re-describes the projection
     }
 }
 
@@ -33,14 +30,23 @@ impl Render for Counter {
     }
 }
 
+// What the agent sees — the counterpart of `render`, and pure like it.
+impl Project for Counter {
+    fn project(&self, _cx: &App) -> Projection {
+        Projection::new()
+            .summary("A counter you can drive from the UI or an agent")
+            .block(Block::fields([("Count", self.count)]))
+    }
+}
+
 fn register_actions(win: &PvWindow, counter: &Entity<Counter>) {
     win.actions().add("increment", "Increment").on(on_entity(counter, |c, cx| {
         c.bump(1, cx);
-        Ok::<_, ActionError>(Outcome::message(format!("count = {}", c.count)))
+        Ok(Outcome::message(format!("count = {}", c.count)))
     }));
     win.actions().add("decrement", "Decrement").on(on_entity(counter, |c, cx| {
         c.bump(-1, cx);
-        Ok::<_, ActionError>(Outcome::message(format!("count = {}", c.count)))
+        Ok(Outcome::message(format!("count = {}", c.count)))
     }));
 }
 
@@ -58,17 +64,15 @@ fn main() {
                 .install(cx);
 
             let win = papp.open("Counter");
-            win.set_summary("A counter you can drive from the UI or an agent");
-            let field = win.blocks().fields([("Count", 0)]);
 
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(size(px(300.), px(180.)), cx)),
                 ..Default::default()
             };
             cx.open_window(options, move |window, cx| {
-                window.set_window_title("Counter");
-                let counter = cx.new(|_| Counter { count: 0, field });
+                let counter = cx.new(|_| Counter { count: 0 });
                 register_actions(&win, &counter);
+                win.attach(&counter, window, cx);
                 cx.new(|cx| Root::new(counter, window, cx))
             })
             .expect("failed to open window");
@@ -76,4 +80,4 @@ fn main() {
 }
 ```
 
-Note what is *not* there: no channel, no drain loop, no server handle to keep alive. And `bump()` is the only writer — clicking a button and calling `{winId}__increment` take the same path.
+Note what is *not* there: no channel, no drain loop, no server handle to keep alive, and no projection handle on the view. `Counter` is `{ count: i64 }` and `bump` is two lines, because the projection is a function of that state rather than a second copy of it. Clicking a button and calling `{winId}__increment` take the same path, and both end at the same `cx.notify()`.

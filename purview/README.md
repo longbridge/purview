@@ -104,8 +104,13 @@ GUI's own window events so the projection always matches what's on screen:
   your GUI component.
 - **While open** — keep the projection in sync from your UI's change events:
   `form.set(...)` / `win.set_summary(...)` on value changes, and
-  `action.set_available(...)` as actions enable/disable. To rebuild content
-  wholesale, `win.blocks().clear()` / `win.actions().clear()` then add again.
+  `action.set_available(...)` as actions enable/disable.
+- **Or describe it instead.** Where your host can tell you that state changed at
+  all — a notify, an observer, any change signal — build a `Projection` from
+  your state and hand the whole thing to `win.set_projection(...)`. It lands as
+  one write (one lock, one `version` bump, one notification), an equal
+  description costs nothing, and there is no per-block handle to forget. That is
+  what [`purview-gpui`](../purview-gpui) does for you, on `cx.notify()`.
 - **On real window close** — call `Window::close()`. It removes the window and
   its modal descendants, recomputes operability, and notifies clients. It's
   idempotent, so calling it once from your window-closed event is enough.

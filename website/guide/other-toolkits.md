@@ -20,6 +20,10 @@ let (bridge, app) = GuiBridge::builder(move |task: Box<dyn FnOnce(&mut MyCx) + S
 | GTK | `glib::idle_add` |
 | egui | Enqueue, drain on repaint |
 
+::: tip One more question worth asking
+Does your toolkit tell you when state changed? If it does — a signal, an observer, a repaint hook — describe the window from state with `win.set_projection(..)` rather than patching block handles: one write, and nothing to remember. `purview-gpui` is that idea wired to `cx.notify()`; see [Windows & blocks](./windows#two-ways-to-keep-a-window-current).
+:::
+
 ::: tip The `Send` trick
 `Cx` is carried only inside the poster's boxed closure, so `GuiBridge<Cx>` and every handle stay `Send + Sync` even when `Cx` is not. That is what lets the server run on a background thread while your context never leaves the main one.
 :::

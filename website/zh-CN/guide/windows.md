@@ -1,46 +1,80 @@
 # 窗口与内容块
 
-`app.open(title)` 返回一个 `Window`。通过 `win.blocks()` 填充它；每个方法都会追加一个内容块，并返回一个类型化句柄，供你日后更新。
+`app.open(title)` 返回一个 `Window`。这个窗口给 Agent 看的东西，就是它的**投影**：一个概述、一串内容块，以及它已注册的动作此刻哪些可用。
 
 ## 内容块类型
 
-| 方法 | 句柄 | 适用于 |
-| --- | --- | --- |
-| `fields([(label, value), …])` | `FieldsHandle` | 带标签的键值状态——表单、详情面板 |
-| `table(columns, rows)` | `TableHandle` | 结构一致的记录 |
-| `list(items)` / `ordered_list` | `ListHandle` | 序列 |
-| `text(s)` | `TextHandle` | 说明文字、概述 |
-| `notice(severity, text)` | `NoticeHandle` | 校验与状态提示 |
-| `media(mime, url)` | `MediaHandle` | 图片、图表、截图 |
-| `custom(payload)` | `BlockHandle` | 任何实现了 `Serialize` 且不属于其他类型的数据 |
+| 构造器 | 适用于 |
+| --- | --- |
+| `Block::fields([(label, value), …])` | 带标签的键值状态——表单、详情面板 |
+| `Block::table(columns, rows)` | 结构一致的记录 |
+| `Block::list(items)` / `ordered_list` | 序列 |
+| `Block::text(s)` | 说明文字、概述 |
+| `Block::notice(severity, text)` | 校验与状态提示 |
+| `Block::media(mime, url)` | 图片、图表、截图——用 `.with_alt(s)` 给出文字替代 |
+| `Block::custom(payload)` | 任何实现了 `Serialize` 且不属于其他类型的数据 |
+
+## 让投影跟上状态的两条路
+
+投影必须跟着它所镜像的状态走，而怎么走只取决于一件事：**你的宿主会不会告诉你状态变了？**
+
+| 你的宿主 | 用哪条 |
+| --- | --- |
+| 会给出变更信号——gpui 的 `cx.notify()`，或任何你能挂上的观察者 | **描述**整个窗口：从状态构造一个 `Projection` 交出去 |
+| 不会——headless 桥、没有变更事件的工具包 | **修补**窗口：每个块持一个句柄，通过它写入 |
+
+### 描述
+
+```rust
+win.set_projection(
+    Projection::new()
+        .summary("12 unread")
+        .block(Block::fields([("Unread", 12), ("Total", 340)]))
+        .block(Block::notice(Severity::Info, "Syncing…")),
+);
+```
+
+`Projection` 就是完整的描述，所以没有「部分写入」需要你去推理：没提到的概述就是没有概述，块就正好是列出的这些。它作为**一次写入**落地——一把锁、一次版本递增、一条通知——所以 Agent 不可能读到其中的一半。又因为底层每次写入都会比较，描述一个没有变化的窗口完全不花代价，这才使得「每次重绘都描述一遍」是安全的。
+
+内容块按**位置**匹配：同一位置、同一种类的块，内容变化时会保留它的 `block.id`。每次都描述同一串块，id 对引用过它的 Agent 就是稳定的；而有条件地省略某个块，它下次出现时会拿到新 id，因为 id 永不复用。这正是「没有问题时也发一条 `Severity::Success` 的 notice」的好理由。
+
+只有动作可用性是开关，而不是整体替换：
+
+```rust
+Projection::new()
+    .block(Block::table(["#", "Task"], rows))
+    .enable("clear_done", any_done)   // 未提及的动作保持注册时的值
+```
+
+内容块是匿名的、按位置认，所以一个值能把它们说完；动作不是——它带着 schema 和处理器，任何投影都无法重新声明。所以**「有哪些动作」在注册时定，「此刻提供哪些」由投影决定。**
+
+::: tip 在 gpui 上不要自己调它
+实现 `Project`，让 `attach` 在那个已经会重绘窗口的 notify 上替你调用——见[描述一个窗口](./gpui-setup#描述一个窗口)。
+:::
+
+### 修补
+
+`win.blocks()` 追加一个内容块，并返回一个类型化句柄供你日后写入：
 
 ```rust
 let win = app.open("Inbox");
 win.set_summary("12 unread");
 
 let stats  = win.blocks().fields([("Unread", 12), ("Total", 340)]);
-let mail   = win.blocks().table(["From", "Subject"], vec![vec!["ops", "Deploy done"]]);
 let banner = win.blocks().notice(Severity::Info, "Syncing…");
+
+// 之后，在你的状态发生变化的地方：
+stats.set("Unread", 11);
+banner.set(Severity::Success, "Up to date");
 ```
 
-## 让投影保持最新
+句柄的每个方法都是一次投影更新：版本号递增和客户端通知都是自动完成的。
 
-句柄的每个方法都是一次投影更新：版本号递增和客户端通知都是自动完成的。在你的 UI 变更事件里调用它们即可。
-
-```rust
-fn on_recipient_changed(form: &FieldsHandle, win: &Window, value: &str) {
-    form.set("Recipient", value);  // any Serialize value; auto version++ + notify
-    win.set_summary(if value.is_empty() { "…recipient empty" } else { "…ready" });
-}
-```
-
-## 单一同步入口的习惯
-
-只要不是单个标量那么简单，就写一个方法把当前状态整体镜像过去，并在每次变更后调用它。这正是让失真无从发生的关键：
+只要不是单个标量那么简单，就写**一个**方法把当前状态整体镜像过去，并在每次变更后调用它：
 
 ```rust
 impl Todos {
-    /// The only place the projection is written.
+    /// 投影唯一被写入的地方。
     fn sync(&self) {
         self.table.set_rows(self.items.iter().enumerate().map(|(i, t)| {
             [
@@ -51,7 +85,7 @@ impl Todos {
         }));
     }
 
-    /// Mutate, then sync — the one path buttons and agent actions share.
+    /// 先改，再同步——按钮和 Agent 动作共用的那一条路径。
     fn mutate(&mut self, f: impl FnOnce(&mut Self)) {
         f(self);
         self.sync();
@@ -59,38 +93,48 @@ impl Todos {
 }
 ```
 
-`set_rows`（以及 `ListHandle::set_all`）一次替换整个集合。请优先用它，而不是 `clear_rows` 加一圈 `push_row`：它只加一次状态锁、只递增一次 `version`，因此 agent 在同步过程中读 `app://windows` 也不会撞见被清空的内容块。
+`set_rows`（以及 `ListHandle::set_all`）一步替换整个集合。优先用它，而不是 `clear_rows` 加一圈 `push_row`：它只取一次状态锁、只递增一次 `version`，所以 Agent 在同步途中读 `app://windows` 不可能撞见块被清空的那一刻。`set_projection` 就是同一个论证放大到整个窗口——这也正是为什么上面这套纪律只在「没人能替你调用」的地方才需要。
 
-::: warning 字段是 upsert 语义
-当标签不存在时，`FieldsHandle::set` 会追加一个新字段，而不是报错。这让投影可以动态地增加字段——但也意味着写错标签时只会悄悄多出一个字段，而不会失败。
+::: warning 字段是 upsert
+`FieldsHandle::set` 在标签未知时会追加一个字段，而不是报错。这让投影可以动态增长字段——但也意味着拼错标签会静默多出一个字段，而不是失败。
 :::
 
-## 大型集合
+## 大集合
 
-不要把上千行数据全部投影出去。只镜像其中一页，并用 `table_truncated` / `list_truncated` 声明该窗口，好让 Agent 知道自己看到的只是一个切片：
+不要把上千行都投影出去。只镜像一页，并且说清楚，用 `table_truncated` / `list_truncated`，让 Agent 知道它看到的是一个切片：
 
 ```rust
-// rows[offset .. offset+PAGE] out of `total` overall
-let log = win.blocks().table_truncated(["Seq", "Kind"], page_rows, offset, total);
-
-// Later, after the underlying data changed:
-log.set_truncation(new_offset, new_total);
+// 描述：这一页和它在整体中的位置，一起重新说明。
+Projection::new().block(Block::table_truncated(
+    ["Seq", "Kind"],
+    events[start..end].iter().map(row),
+    start as u64,
+    events.len() as u64,
+))
 ```
 
-::: warning 注意
-`push_row` **不会**自动调整 `total`。对于已截断的内容块，只要真实总数发生变化，就要用 `set_truncation` 重新声明它。
+::: warning 修补一个截断块
+`push_row` **不会**调整 `total`。在截断块上，真实数量每次变化时都要用 `set_truncation` 重新说明。描述整个窗口没有这个陷阱：offset 和 total 与行数据本来就在同一份描述里。
 :::
 
-## 敏感数据
+## 敏感值
 
-只需标记一次；此后你像写普通字段一样写它，Purview 会在输出时自动脱敏：
+被脱敏的字段会被镜像，但绝不会以明文离开（§4.5）。
 
 ```rust
+// 描述：脱敏就是这个字段本身的一部分。
+Block::fields([
+    Field::new("Recipient", "Alice"),
+    Field::sensitive("Password"),                 // 显示为 ••••••
+    Field::masked("Account", "••5678"),           // 自定义的脱敏显示
+])
+
+// 修补：把标签标记一次，之后就像写普通字段一样写它。
 let f = win.blocks().fields([("Account", "")]);
 f.set_sensitive("Account", true);
-f.set("Account", "12345678"); // mirrored, but never exposed in app://windows
+f.set("Account", "12345678");   // 会被镜像，但绝不出现在 app://windows 里
 ```
 
-::: tip 不可逆
-清除该标记并不会恢复原文——之后需要重新写入一个新值。
+::: warning 两种不同的保证
+`set_sensitive` 之后会拒绝存入明文，所以即便你写得粗心，这个标记也仍然保护着该字段。而描述没有标记替你兜着：你放进 `Field` 的东西就是 Agent 看到的东西，所以要在构造时就脱敏——传进去的必须是脱敏后的显示值，绝不是真值。
 :::

@@ -78,8 +78,16 @@ let clear = win.actions().add("clear_done", "Clear completed")
     .available(false)                       // hidden until useful
     .on(on_ui(|| Ok::<_, ActionError>("cleared")));
 
-// In sync(), as state changes:
+// Wherever state changes:
 clear.set_available(self.items.iter().any(|t| t.done));
+```
+
+在視窗是被描述而不是被修補的地方，可用性就是那份描述的一部分，根本不需要保留任何控制柄：
+
+```rust
+Projection::new()
+    .block(Block::table(["#", "Task"], rows))
+    .enable("clear_done", self.items.iter().any(|t| t.done))
 ```
 
 `ActionHandle` 另外還有 `set_title`、`set_description` 和 `remove`。

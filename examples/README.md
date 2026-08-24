@@ -23,10 +23,10 @@ every window's actions are exposed as `{winId}__{action}`.
 A counter a human drives with buttons and an agent drives over MCP — both stay in
 sync through the same projection.
 
-- One-chain setup with `Bridge::http().install(..)`, returning a
-  `purview::AppHandle<App>`.
-- A `fields` block updated through a single `bump()` that both the button
-  listener and the agent action go through.
+- One-chain setup with `Bridge::http().install(..)`, returning a `PvApp`.
+- A `Project` impl describing the window, run by `win.attach(..)` on the same
+  `cx.notify()` that repaints it — so the view is `{ count: i64 }` and nothing
+  projected is stored on it.
 - `on_entity` handlers driving the real gpui `Entity` on the main thread.
 
 **Tools** — all on the `Counter` window:
@@ -44,14 +44,14 @@ cargo run -p gpui-counter
 
 What a real app needs beyond the minimal case.
 
-- A **`table` block** mirroring a collection, rebuilt through one `sync()` so the
-  projection can never drift from the real state.
+- A **`table` block** mirroring a collection, described from `items` on every
+  notify so the projection cannot drift from the real state.
 - **Parameterized tools**: `.params::<T>()` turns a `JsonSchema` type into the
   tool's `inputSchema`, `.returns::<R>()` into its `outputSchema`, and
   `on_entity_with` hands the deserialized value to the handler.
 - **Field-level validation** with `ActionError::field`.
-- **Dynamic availability**: `clear_done` stays out of `tools/list` until
-  something is actually done.
+- **Dynamic availability**: one `Projection::enable` line keeps `clear_done` out
+  of `tools/list` until something is actually done — no handle kept for it.
 
 **Tools** — all on the `Todos` window:
 
@@ -78,8 +78,11 @@ Purview's most protocol-specific behaviour, made visible.
   it from `open_app_modal`.
 - **Multi-field errors** via `ActionError::validation`, so an agent gets every
   problem at once.
-- **Redaction**: `set_sensitive` keeps the account number mirrored but never
-  exposed in `app://windows`.
+- **Redaction**: the account number is described as `Field::masked`, so what
+  reaches `app://windows` is its last four digits and never the number itself.
+- **`in_window`**: an agent-driven action arrives with no window at all, and
+  this is how it reaches the real inputs and the real dialog — replacing the
+  stored `AnyWindowHandle` and `cx.defer` such an app used to need.
 
 **Tools** — note which window each belongs to, since the modal changes what is offered:
 
@@ -109,7 +112,7 @@ The read side: data that changes on its own, with the projection following.
 - **An `async` handler** (`|| async move { … }`) that runs on tokio and therefore
   gets no `&mut App`; it captures a `PvUi` and hops back with
   `ui.run(|app| …).await`.
-- `text` and `media` blocks.
+- `text` and `media` blocks, described alongside the table in one `Projection`.
 
 **Tools** — all on the `Dashboard` window:
 
@@ -128,10 +131,12 @@ cargo run -p gpui-dashboard
 
 The case Purview is built for: many windows projected at once.
 
-- **Windows created at runtime**, each with its own blocks and tools, so the
-  agent's tool list grows and shrinks with the workspace.
+- **Windows created at runtime**, each with its own `Project` impl and tools, so
+  the agent's tool list grows and shrinks with the workspace.
+- **Teardown**: `win.attach(..)` retires the projection when the real window
+  closes, so the only teardown left in the example is the library's own list.
 - **`cx.purview()`** (from `PurviewAppExt`) reaches the bridge inside a view, so
-  no `AppHandle` has to be threaded through constructors.
+  no handle has to be threaded through constructors.
 - **Optimistic concurrency, for free**: tool calls may carry `expectedVersion`,
   and Purview rejects a stale one with `stale_state` *before* the handler runs.
   There is no code for it in the example — that is the point.

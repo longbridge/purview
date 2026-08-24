@@ -25,8 +25,14 @@ or run `cd website && npm run dev`.
 ## Quick look
 
 ```rust
-// A counter a human and an agent can both drive. `bump()` is the only writer,
-// so the two can never disagree.
+// A counter a human and an agent can both drive. The projection is a function
+// of the view's state, so the two can never disagree.
+impl Project for Counter {
+    fn project(&self, _cx: &App) -> Projection {
+        Projection::new().block(Block::fields([("Count", self.count)]))
+    }
+}
+
 let papp = Bridge::new()
     .instructions_append("A counter. Use increment/decrement.")
     .http()
@@ -35,12 +41,14 @@ let papp = Bridge::new()
     .install(cx);
 
 let win = papp.open("Counter");
-let field = win.blocks().fields([("Count", 0)]);
 
 win.actions().add("increment", "Increment").on(on_entity(&counter, |c, cx| {
-    c.bump(1, cx);
-    Ok::<_, ActionError>(Outcome::message(format!("count = {}", c.count)))
+    c.bump(1, cx);            // bump() ends in cx.notify(), which redescribes
+    Ok(Outcome::message(format!("count = {}", c.count)))
 }));
+
+// Title, projection and teardown, tied to the real window in one call.
+win.attach(&counter, window, cx);
 ```
 
 ## Development

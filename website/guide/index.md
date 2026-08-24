@@ -29,12 +29,12 @@ The word also carries `view` inside it, which is the other half of the story: wh
 
 Two flows, and keeping them separate is the single most important habit:
 
-**Read side (GUI → library).** Your UI's change events push values into the projection through the typed handles you kept. *This is the only place blocks change.*
+**Read side (GUI → library).** The projection follows your state: describe the window from it where your host signals a change, or push values through the block handles where it does not. *This is the only place blocks change.*
 
 **Write side (agent → GUI).** Each action becomes an MCP tool. Its handler triggers real business logic or GUI operations; it does **not** edit the projection directly — the change flows back through the read side.
 
 ::: tip Why it matters
-If a handler wrote to the projection directly, an agent-driven change and a human-driven change would take different paths and eventually disagree. Funnel every mutation through one method — the examples all use a single `sync()` or `bump()` — and the projection cannot drift.
+If a handler wrote to the projection directly, an agent-driven change and a human-driven change would take different paths and eventually disagree. Keep one path: on gpui, make the projection a function of your state (`Project`) and both changes end at the same `cx.notify()`; elsewhere, funnel every mutation through a single `sync()` method.
 :::
 
 ## The three things you hold

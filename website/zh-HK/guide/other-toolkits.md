@@ -20,6 +20,10 @@ let (bridge, app) = GuiBridge::builder(move |task: Box<dyn FnOnce(&mut MyCx) + S
 | GTK | `glib::idle_add` |
 | egui | 入佇列，於重繪時排空 |
 
+::: tip 還有一個值得問的問題
+你的工具套件會告訴你狀態變了嗎？如果會——一個訊號、一個觀察者、一個重繪掛鉤——那就用 `win.set_projection(..)` 從狀態描述整個視窗，而不是去修補內容區塊控制柄：一次寫入，沒有東西需要記著。`purview-gpui` 就是把這個想法接到 `cx.notify()` 上；見[視窗與內容區塊](./windows#讓投影跟上狀態的兩條路)。
+:::
+
 ::: tip `Send` 的巧妙之處
 `Cx` 只被承載在投遞閉包的裝箱型別內部，因此即使 `Cx` 本身不是 `Send`，`GuiBridge<Cx>` 以及所有控制代碼依然是 `Send + Sync`。正是這一點讓伺服器能跑在背景執行緒上，而你的上下文從不離開主執行緒。
 :::
