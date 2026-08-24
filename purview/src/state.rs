@@ -394,6 +394,18 @@ impl WindowState {
         self.edit(block_id, move |slot| replace_if_new(slot, block))
     }
 
+    /// Show or hide one action in `tools/list` (§5.6). An unknown name is a
+    /// no-op.
+    ///
+    /// Availability is not part of the window resource, so this bumps no
+    /// version — it changes the tool surface, which the notifier detects on its
+    /// own by comparing signatures.
+    pub(crate) fn set_action_available(&mut self, name: &str, available: bool) -> bool {
+        self.actions
+            .get_mut(name)
+            .is_some_and(|a| replace_if_new(&mut a.available, available))
+    }
+
     pub(crate) fn set_summary(&mut self, summary: Option<String>) -> bool {
         let changed = replace_if_new(&mut self.summary, summary);
         if changed {

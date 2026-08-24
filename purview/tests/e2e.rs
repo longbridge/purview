@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use purview::{ActionError, AppHandle, GuiBridge, NoArgs, on_ui};
+use purview::{ActionError, AppHandle, GuiBridge, NoArgs, Projection, on_ui};
 use rmcp::{
     ClientHandler, ServiceExt,
     model::{
@@ -52,6 +52,41 @@ fn operable_ids(snapshot: &serde_json::Value) -> Vec<String> {
         .iter()
         .map(|v| v.as_str().expect("string id").to_string())
         .collect()
+}
+
+#[tokio::test]
+async fn a_projection_switches_a_tool_off_and_on() {
+    let (bridge, app) = GuiBridge::headless().build();
+    let win = app.open("Todos");
+    for name in ["add", "clear_done"] {
+        win.actions()
+            .add(name, name)
+            .on(on_ui(|_p: NoArgs| Ok::<_, ActionError>("ok")));
+    }
+    let win_id = win.id().to_string();
+
+    let (cr, cw) = spawn_server(bridge);
+    let client = ().serve((cr, cw)).await.expect("client initialize");
+
+    let offered = |tools: rmcp::model::ListToolsResult| {
+        tools
+            .tools
+            .iter()
+            .filter(|t| t.name.starts_with(&win_id))
+            .count()
+    };
+    assert_eq!(offered(client.list_tools(None).await.expect("list")), 2);
+
+    // A projection describes the window's blocks, and switches the actions it
+    // names — so "only offer what the state can actually do" needs no handle
+    // kept on the side.
+    win.set_projection(Projection::new().enable("clear_done", false));
+    assert_eq!(offered(client.list_tools(None).await.expect("list")), 1);
+
+    win.set_projection(Projection::new().enable("clear_done", true));
+    assert_eq!(offered(client.list_tools(None).await.expect("list")), 2);
+
+    client.cancel().await.expect("shutdown");
 }
 
 #[tokio::test]

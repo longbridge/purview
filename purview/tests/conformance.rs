@@ -1,7 +1,7 @@
 //! Public-API conformance checks against the MCP GUI Bridge Protocol §11,
 //! exercising the crate as an external consumer would (state + snapshot).
 
-use purview::{Field, GuiBridge};
+use purview::{Block, Field, GuiBridge, Projection, Severity};
 
 #[test]
 fn modal_chain_leaves_only_the_top_operable() {
@@ -186,6 +186,64 @@ fn replacing_a_block_with_an_equal_one_is_a_no_op() {
 
     body.set("goodbye");
     assert_eq!(version_of(&app), steady + 1);
+}
+
+#[test]
+fn a_whole_projection_is_one_write() {
+    let (_bridge, app) = GuiBridge::headless().build();
+    let win = app.open("Transfer");
+
+    // Summary, three fields and a notice all change together. Patched one
+    // handle at a time this cost five bumps and left four intermediate states
+    // an agent could read; as a description it is one write.
+    let before = version_of(&app);
+    win.set_projection(
+        Projection::new()
+            .summary("Ready")
+            .block(Block::fields([
+                ("Recipient", "Alice"),
+                ("Amount", "$100"),
+                ("Account", "1234"),
+            ]))
+            .block(Block::notice(Severity::Success, "Ready to submit")),
+    );
+    assert_eq!(version_of(&app), before + 1);
+
+    // Describing the same window again says nothing new, so it says nothing.
+    let steady = version_of(&app);
+    win.set_projection(
+        Projection::new()
+            .summary("Ready")
+            .block(Block::fields([
+                ("Recipient", "Alice"),
+                ("Amount", "$100"),
+                ("Account", "1234"),
+            ]))
+            .block(Block::notice(Severity::Success, "Ready to submit")),
+    );
+    assert_eq!(version_of(&app), steady);
+
+    // A projection is the whole description: an unmentioned summary is gone.
+    win.set_projection(Projection::new().block(Block::text("bare")));
+    let snap = app.snapshot();
+    assert!(snap.windows[0].summary.is_none());
+}
+
+#[test]
+fn a_projection_and_a_block_handle_can_share_a_window() {
+    let (_bridge, app) = GuiBridge::headless().build();
+    let win = app.open("Mixed");
+
+    // The imperative layer still owns whatever it created: a projection
+    // replaces the blocks, and a handle to one of the replaced slots keeps
+    // addressing that slot as long as its kind survived.
+    let fields = win.blocks().fields([("Count", 0)]);
+    win.set_projection(Projection::new().block(Block::fields([("Count", 1)])));
+    fields.set("Count", 2);
+
+    let json = serde_json::to_string(&app.snapshot()).unwrap();
+    assert!(json.contains("\"Count\""));
+    assert!(json.contains("2"));
 }
 
 /// The single window's current `version`.

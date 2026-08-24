@@ -197,6 +197,7 @@ mod error;
 mod handle;
 mod macros;
 mod notify;
+mod projection;
 mod server;
 mod snapshot;
 mod state;
@@ -211,6 +212,7 @@ pub use crate::{
         ActionBuilder, ActionHandle, Actions, AppHandle, BlockHandle, BlockRef, Blocks,
         FieldsHandle, ListHandle, MediaHandle, NoticeHandle, TableHandle, TextHandle, Window,
     },
+    projection::Projection,
     snapshot::{Outcome, WindowOut, WindowsSnapshot},
     ui::{OnUi, Ui, on_ui},
 };

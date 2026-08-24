@@ -26,6 +26,7 @@ use crate::{
     block::{Block, Field, Severity, to_value},
     macros::{clone_by_field, copy_view},
     notify::Broadcaster,
+    projection::Projection,
     snapshot::WindowsSnapshot,
     state::{AppState, WindowState, replace_if_new},
     ui::Ui,
@@ -255,6 +256,66 @@ impl<Cx> Window<Cx> {
                 None => ((), false),
             });
         }
+    }
+
+    /// This window's title, or `None` once it has been closed.
+    ///
+    /// A host that mirrors the projection onto a real window reads it from
+    /// here, so the two titles cannot be given separately and drift.
+    pub fn title(&self) -> Option<String> {
+        let inner = self.inner.upgrade()?;
+        let st = inner.state.lock().expect("state mutex poisoned");
+        st.windows.get(&*self.id).map(|w| w.title.clone())
+    }
+
+    /// Replace this window's whole projection (§4.4): one lock, one `version`
+    /// bump, one notification.
+    ///
+    /// This is the declarative half of the API, and the one to reach for
+    /// wherever the host can tell you that state changed: build a
+    /// [`Projection`] from your state and hand it over, rather than patching
+    /// blocks one handle at a time. Because it lands as a single write, an
+    /// agent can never read a half-updated window — and because every write
+    /// through it is compared, describing an unchanged window costs nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use purview::{Block, GuiBridge, Projection};
+    ///
+    /// let (_bridge, app) = GuiBridge::headless().build();
+    /// let win = app.open("Counter");
+    /// win.set_projection(Projection::new().block(Block::fields([("Count", 1)])));
+    /// // Describing the same window again is a no-op, not a version bump.
+    /// win.set_projection(Projection::new().block(Block::fields([("Count", 1)])));
+    /// assert_eq!(app.snapshot().windows[0].version, 2);
+    /// ```
+    pub fn set_projection(&self, projection: Projection) {
+        let Some(inner) = self.inner.upgrade() else {
+            return;
+        };
+        inner.mutate(|st| {
+            let Some(w) = st.windows.get_mut(&*self.id) else {
+                return ((), false);
+            };
+            let Projection {
+                summary,
+                blocks,
+                switches,
+            } = projection;
+            // Each mutator bumps `version` for itself; one description is one
+            // change, so the bumps are normalised to a single step at the end.
+            let before = w.version;
+            let mut changed = w.set_summary(summary);
+            changed |= w.set_blocks(blocks);
+            for (action, enabled) in switches {
+                changed |= w.set_action_available(&action, enabled);
+            }
+            if w.version != before {
+                w.version = before + 1;
+            }
+            ((), changed)
+        });
     }
 
     /// Push a block into this window's live state and return its [`BlockRef`].
