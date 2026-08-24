@@ -63,6 +63,10 @@ impl PvWindow {
     /// projection from ever updating again. Attaching the same window twice
     /// replaces the first attachment.
     ///
+    /// Register this window's actions before attaching: the first projection is
+    /// described here, and a switch naming an action that does not exist yet is
+    /// a no-op like any other unknown name.
+    ///
     /// [`Subscription`]: gpui::Subscription
     ///
     /// # Panics
