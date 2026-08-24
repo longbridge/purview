@@ -76,8 +76,9 @@ pub struct ActionError {
 }
 
 impl ActionError {
-    /// Single-field validation failure (§7.3) — [`validation`](Self::validation)
-    /// with one pair, so both report a problem the same way.
+    /// Single-field validation failure (§7.3) —
+    /// [`validation`](Self::validation) with one pair, so both report a
+    /// problem the same way.
     pub fn field(field: impl Into<String>, error: impl Into<String>) -> Self {
         Self::validation([(field.into(), error.into())])
     }
