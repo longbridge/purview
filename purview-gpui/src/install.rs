@@ -11,6 +11,8 @@ use gpui::{App, Global};
 use purview::{AppHandle, BoundHttp, GuiBridge, RunningBridge};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
+use crate::PvApp;
+
 /// A closure posted from the MCP thread, to run on gpui's main thread.
 type Posted = Box<dyn FnOnce(&mut App) + Send>;
 
@@ -62,12 +64,11 @@ impl Bridge {
         }
     }
 
-    /// Serve MCP over stdio on a background thread and return the
-    /// [`AppHandle`].
+    /// Serve MCP over stdio on a background thread and return the [`PvApp`].
     ///
     /// One call, unlike the HTTP path: there is no address to hand back, and
     /// nothing here that can fail.
-    pub fn install_stdio(self, cx: &mut App) -> AppHandle<App> {
+    pub fn install_stdio(self, cx: &mut App) -> PvApp {
         let (bridge, app, rx) = build(self.instructions);
         install(cx, app, bridge.spawn_stdio(), None, rx)
     }
@@ -142,7 +143,7 @@ impl BoundBridge {
         self.bound.local_addr()
     }
 
-    /// The [`AppHandle`], before the server starts.
+    /// The [`PvApp`] handle, before the server starts.
     ///
     /// Declaring windows through this and *then* calling [`install`] means the
     /// projection is complete before the first client can read it — the same
@@ -150,15 +151,15 @@ impl BoundBridge {
     /// returns the same handle, so ignore this unless you want that ordering.
     ///
     /// [`install`]: Self::install
-    pub fn app(&self) -> AppHandle<App> {
-        self.app.clone()
+    pub fn app(&self) -> PvApp {
+        PvApp::new(self.app.clone())
     }
 
     /// Serve on a background thread, tie its lifetime to the `App`, and return
-    /// the [`AppHandle`].
+    /// the [`PvApp`].
     ///
     /// Infallible: the bind already happened.
-    pub fn install(self, cx: &mut App) -> AppHandle<App> {
+    pub fn install(self, cx: &mut App) -> PvApp {
         let addr = self.local_addr();
         let BoundBridge { app, bound, rx } = self;
         install(cx, app, bound.spawn(), Some(addr), rx)
@@ -190,7 +191,7 @@ fn install(
     running: RunningBridge,
     addr: Option<SocketAddr>,
     mut rx: UnboundedReceiver<Posted>,
-) -> AppHandle<App> {
+) -> PvApp {
     debug_assert!(
         cx.try_global::<Installed>().is_none(),
         "purview-gpui: install a bridge only once per App"
@@ -198,6 +199,7 @@ fn install(
 
     // The handle lives in a gpui Global, so its lifetime is exactly the `App`'s
     // (drop = graceful stop).
+    let app = PvApp::new(app);
     cx.set_global(Installed {
         app: app.clone(),
         addr,
@@ -216,9 +218,9 @@ fn install(
 }
 
 /// gpui global holding the running server (keep-alive tied to the `App`) and
-/// the [`AppHandle`] read back by [`PurviewAppExt`](crate::PurviewAppExt).
+/// the [`PvApp`] read back by [`PurviewAppExt`](crate::PurviewAppExt).
 pub(crate) struct Installed {
-    pub(crate) app: AppHandle<App>,
+    pub(crate) app: PvApp,
     /// The served address, for an HTTP bridge; `None` for stdio.
     pub(crate) addr: Option<SocketAddr>,
     _running: RunningBridge,

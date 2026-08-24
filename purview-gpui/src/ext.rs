@@ -1,26 +1,25 @@
-//! [`PurviewAppExt`]: reach the installed [`AppHandle`] from any gpui context.
+//! [`PurviewAppExt`]: reach the installed [`PvApp`] from any gpui context.
 
 use std::net::SocketAddr;
 
 use gpui::App;
-use purview::AppHandle;
 
-use crate::install::Installed;
+use crate::{PvApp, install::Installed};
 
 /// Extension on gpui's [`App`] (and thus any `Context<V>`, which derefs to it)
-/// to reach the bridge's [`AppHandle`] — e.g. `cx.purview().open("Detail")` to
+/// to reach the bridge's [`PvApp`] — e.g. `cx.purview().open("Detail")` to
 /// open another projected window from inside a view or handler.
 pub trait PurviewAppExt {
-    /// The installed bridge's [`AppHandle`].
+    /// The installed bridge's [`PvApp`].
     ///
     /// # Panics
     ///
     /// Panics if no bridge was installed on this `App` (see
     /// [`Bridge`](crate::Bridge)).
-    fn purview(&self) -> AppHandle<App>;
+    fn purview(&self) -> PvApp;
 
-    /// The installed bridge's [`AppHandle`], or `None` if none was installed.
-    fn try_purview(&self) -> Option<AppHandle<App>>;
+    /// The installed bridge's [`PvApp`], or `None` if none was installed.
+    fn try_purview(&self) -> Option<PvApp>;
 
     /// The address the MCP server is listening on — the port the OS picked,
     /// when the requested one was `0`.
@@ -38,11 +37,11 @@ pub trait PurviewAppExt {
 }
 
 impl PurviewAppExt for App {
-    fn purview(&self) -> AppHandle<App> {
+    fn purview(&self) -> PvApp {
         self.global::<Installed>().app.clone()
     }
 
-    fn try_purview(&self) -> Option<AppHandle<App>> {
+    fn try_purview(&self) -> Option<PvApp> {
         self.try_global::<Installed>().map(|i| i.app.clone())
     }
 

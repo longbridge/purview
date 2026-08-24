@@ -16,15 +16,17 @@
 //!         .bind("127.0.0.1:8931")
 //!         .expect("bind the MCP port")
 //!         .install(cx);
-//!     // `app` is a `purview::AppHandle<App>`; declare windows/actions as usual.
+//!     // `app` is a `PvApp`; open windows and describe them from there.
 //!     let _ = app;
 //! });
 //! ```
 //!
 //! It also provides [`on_entity`] / [`on_entity_with`] (drive a gpui `Entity`
 //! from an action with no per-action boilerplate), a [`PurviewAppExt`]
-//! extension (`cx.purview()` to reach the [`AppHandle`](purview::AppHandle)
-//! from any view), and `Pv*` type aliases fixing `Cx = gpui::App`.
+//! extension (`cx.purview()` to reach the [`PvApp`] from any view), and
+//! [`PvApp`] / [`PvWindow`] newtypes that fix `Cx = gpui::App` and leave a gpui
+//! app one way to describe a window — see [`window`] for why they wrap rather
+//! than alias.
 //!
 //! # gpui version alignment
 //!
@@ -39,8 +41,10 @@ mod aliases;
 mod ext;
 mod handler;
 mod install;
+mod window;
 
 pub use aliases::*;
 pub use ext::PurviewAppExt;
 pub use handler::{on_entity, on_entity_with};
 pub use install::{BoundBridge, Bridge, HttpBridge};
+pub use window::{PvApp, PvWindow};
