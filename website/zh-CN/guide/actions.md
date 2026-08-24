@@ -67,7 +67,7 @@ win.actions().add("report", "Build a report").on(move || {
     let ui = ui.clone();
     async move {
         let data = fetch_from_network().await;          // off-thread work
-        let n = ui.run(move |cx| apply(cx, data)).await; // back on the main thread
+        let n = ui.run(move |cx| apply(cx, data)).await?; // back on the main thread
         Ok::<_, ActionError>(Outcome::message(format!("{n} rows")))
     }
 });

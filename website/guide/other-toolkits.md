@@ -34,7 +34,7 @@ Outside an `on_ui` handler — from an `async` handler, or any background task �
 
 ```rust
 let ui = app.ui();                        // Ui<Cx>, cheap to clone, Send + Sync
-let value = ui.run(|cx| read_widget(cx)).await;
+let value = ui.run(|cx| read_widget(cx)).await?;   // Err(UiGone) once the loop is gone
 ```
 
-`Ui::run` posts your closure and awaits its return value. It panics if the main loop has already exited, which is the honest outcome: there is no context left to run against.
+`Ui::run` posts your closure and awaits its return value. If the main loop has already exited it returns `UiGone` — there is no context left to run against — and inside a handler `?` turns that into `action_timeout`, the protocol's code for an operation that did not take effect. A tool call still in flight while your app tears down is the ordinary way to meet it, and it is the agent's business, not a panic on a worker thread.

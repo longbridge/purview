@@ -211,7 +211,10 @@ fn install(
         _running: running,
     });
 
-    // Drain posted closures on the main thread for the App's lifetime.
+    // Drain posted closures on the main thread for the App's lifetime. Once the
+    // `App` is gone `cx.update` fails and the closure is dropped — which drops
+    // the channel the caller is awaiting, so `Ui::run` resolves to `UiGone` and
+    // the in-flight tool call is answered instead of dying here.
     cx.spawn(async move |cx| {
         while let Some(task) = rx.recv().await {
             let _ = cx.update(|app| task(app));

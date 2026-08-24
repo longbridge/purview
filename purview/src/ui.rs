@@ -14,7 +14,29 @@ use std::sync::Arc;
 
 use tokio::sync::oneshot;
 
-use crate::macros::clone_by_field;
+use crate::{
+    error::{ActionError, ErrorCode},
+    macros::clone_by_field,
+};
+
+/// The host main loop is gone: it dropped the posted closure without running
+/// it, so the work never landed anywhere.
+///
+/// Every [`Ui::run`] fails this way once the host has torn down, and a tool
+/// call still in flight during shutdown is the ordinary way to meet it. It
+/// converts into an [`ActionError`] carrying `action_timeout` — the protocol's
+/// code for an operation that did not take effect (§7.4) — so a handler can
+/// propagate it with `?` and the agent is told the truth instead of the call
+/// dying on the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the host main loop has exited; the closure never ran")]
+pub struct UiGone;
+
+impl From<UiGone> for ActionError {
+    fn from(_: UiGone) -> Self {
+        ActionError::custom(ErrorCode::ActionTimeout, "the host UI is no longer running")
+    }
+}
 
 /// Type of the registered main-thread post closure: it enqueues `task` onto the
 /// main-thread queue (returning `()`). `task` is handed the host context
@@ -38,9 +60,8 @@ impl<Cx> Ui<Cx> {
     }
 
     /// A dangling runner used once the bridge core has been dropped: posted
-    /// work is discarded (the main loop it targeted is gone).
-    /// [`run`](Self::run) then resolves by panicking, matching the "main
-    /// loop gone" contract.
+    /// work is discarded (the main loop it targeted is gone), so
+    /// [`run`](Self::run) resolves to [`UiGone`].
     pub(crate) fn dangling() -> Self {
         Ui {
             post: Arc::new(|_task| { /* core gone: drop the task */ }),
@@ -50,11 +71,12 @@ impl<Cx> Ui<Cx> {
     /// Run `f` on the main thread (handing it the host context `&mut Cx`) and
     /// return its value.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if the registered main-thread queue drops the task without
-    /// running it (e.g. the main loop has already exited).
-    pub async fn run<R, F>(&self, f: F) -> R
+    /// [`UiGone`] if the registered main-thread queue drops the task without
+    /// running it — which is what a host tearing down looks like from here.
+    /// Inside a handler, `?` turns that into an `action_timeout` for the agent.
+    pub async fn run<R, F>(&self, f: F) -> Result<R, UiGone>
     where
         F: FnOnce(&mut Cx) -> R + Send + 'static,
         R: Send + 'static,
@@ -63,8 +85,7 @@ impl<Cx> Ui<Cx> {
         (self.post)(Box::new(move |cx: &mut Cx| {
             let _ = tx.send(f(cx));
         }));
-        rx.await
-            .expect("ui_thread task was dropped (main loop gone?)")
+        rx.await.map_err(|_| UiGone)
     }
 }
 

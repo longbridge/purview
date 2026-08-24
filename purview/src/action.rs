@@ -167,7 +167,7 @@ where
             let ui = ui.clone();
             Box::pin(async move {
                 let p = deserialize_params::<P>(params)?;
-                ui.run(move |_cx| g(p)).await.map(Into::into)
+                ui.run(move |_cx| g(p)).await?.map(Into::into)
             })
         }))
     }
@@ -187,7 +187,7 @@ where
             let ui = ui.clone();
             Box::pin(async move {
                 let p = deserialize_params::<P>(params)?;
-                ui.run(move |cx: &mut Cx| g(p, cx)).await.map(Into::into)
+                ui.run(move |cx: &mut Cx| g(p, cx)).await?.map(Into::into)
             })
         }))
     }
@@ -207,7 +207,7 @@ where
         RegisteredHandler(Box::new(move |_params| {
             let g = g.clone();
             let ui = ui.clone();
-            Box::pin(async move { ui.run(move |cx: &mut Cx| g(cx)).await.map(Into::into) })
+            Box::pin(async move { ui.run(move |cx: &mut Cx| g(cx)).await?.map(Into::into) })
         }))
     }
 }
@@ -226,7 +226,7 @@ where
         RegisteredHandler(Box::new(move |_params| {
             let g = g.clone();
             let ui = ui.clone();
-            Box::pin(async move { ui.run(move |_cx: &mut Cx| g()).await.map(Into::into) })
+            Box::pin(async move { ui.run(move |_cx: &mut Cx| g()).await?.map(Into::into) })
         }))
     }
 }

@@ -235,6 +235,9 @@ fn register_actions(win: &PvWindow, dash: &Entity<Dashboard>, cx: &mut App) {
                 let nth = counter.fetch_add(1, Ordering::Relaxed) + 1;
 
                 // Hop to the main thread to read the real entity.
+                // `?` on the hop: if the app has torn down while this was
+                // off-thread, the agent gets `action_timeout` rather than the
+                // call dying on the server.
                 let report = ui
                     .run(move |app: &mut App| {
                         let d = dash.read(app);
@@ -243,7 +246,7 @@ fn register_actions(win: &PvWindow, dash: &Entity<Dashboard>, cx: &mut App) {
                             offset: d.offset,
                         }
                     })
-                    .await;
+                    .await?;
 
                 Ok::<_, ActionError>(Outcome::message(format!("report #{nth}")).with(report))
             }

@@ -214,5 +214,5 @@ pub use crate::{
     },
     projection::Projection,
     snapshot::{Outcome, WindowOut, WindowsSnapshot},
-    ui::{OnUi, Ui, on_ui},
+    ui::{OnUi, Ui, UiGone, on_ui},
 };

@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use purview::{ActionError, GuiBridge, NoArgs, on_ui};
+use purview::{ActionError, ErrorCode, GuiBridge, NoArgs, UiGone, on_ui};
 
 /// A deliberately `!Send` context (the `Rc` makes it so), standing in for
 /// gpui's `App`.
@@ -88,4 +88,24 @@ fn non_send_context_yields_send_bridge_and_all_handler_forms() {
     win.actions()
         .add("tick", "Tick")
         .on(|| async move { Ok::<_, ActionError>("ticked") });
+}
+
+/// What a host that has torn down looks like from the other side of the bridge:
+/// the poster is still there, but whatever it posts to no longer runs anything.
+#[tokio::test]
+async fn a_vanished_main_loop_is_an_error_not_a_panic() {
+    let (_bridge, app) = GuiBridge::builder(|task: Box<dyn FnOnce(&mut NotSend) + Send>| {
+        // Dropping the task is exactly what the gpui drain loop does once its
+        // `App` is gone: `cx.update` fails and the closure goes nowhere.
+        drop(task);
+    })
+    .build();
+
+    let hop = app.ui().run(|cx: &mut NotSend| cx.counter).await;
+    assert_eq!(hop, Err(UiGone));
+
+    // A handler propagating it with `?` tells the agent the operation did not
+    // take effect, rather than dying on a tokio worker.
+    let reported = ActionError::from(UiGone);
+    assert_eq!(reported.code, ErrorCode::ActionTimeout);
 }

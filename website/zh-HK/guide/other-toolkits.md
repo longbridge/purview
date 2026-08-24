@@ -34,7 +34,7 @@ let (bridge, app) = GuiBridge::builder(move |task: Box<dyn FnOnce(&mut MyCx) + S
 
 ```rust
 let ui = app.ui();                        // Ui<Cx>, cheap to clone, Send + Sync
-let value = ui.run(|cx| read_widget(cx)).await;
+let value = ui.run(|cx| read_widget(cx)).await?;   // 主迴圈沒了就是 Err(UiGone)
 ```
 
-`Ui::run` 會投遞你的閉包並等待它的回傳值。如果主迴圈已經結束，它會 panic——這是誠實的結果：已經沒有上下文可供執行了。
+`Ui::run` 會投遞你的閉包並等待它的回傳值。如果主迴圈已經結束，它會回傳 `UiGone`——已經沒有上下文可供執行了——而在處理器內部，`?` 會把它變成 `action_timeout`，也就是協定裡「操作沒有生效」的那個錯誤碼。應用程式收尾時還在途中的工具呼叫就是最常見的遇法，而這該是 Agent 的事，不該是某個 worker 執行緒上的一次 panic。
