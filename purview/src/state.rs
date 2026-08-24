@@ -2,7 +2,7 @@
 //! serializer. Pure data and logic — locking, notifications, and thread
 //! marshaling live in [`crate::handle`] and [`crate::notify`].
 
-use std::collections::HashSet;
+use std::{collections::HashSet, mem::discriminant};
 
 use indexmap::IndexMap;
 use serde_json::Value;
@@ -27,6 +27,12 @@ where
     }
     *slot = value;
     true
+}
+
+/// Whether two blocks are the same kind, whatever their content — the test for
+/// "the same logical block" when a window's blocks are replaced positionally.
+fn same_kind(a: &Block, b: &Block) -> bool {
+    discriminant(a) == discriminant(b)
 }
 
 /// One available action's listed metadata, compared to detect
@@ -396,15 +402,41 @@ impl WindowState {
         changed
     }
 
+    /// Replace every block with `new`, matched positionally so that ids
+    /// survive.
+    ///
+    /// A block at the same position and of the same kind is the same logical
+    /// block: it keeps its id and only its content is at stake, so `block.id`
+    /// stays stable for an agent that referenced it (§4.4 / §10.3) and an
+    /// unchanged description costs nothing. A kind change at a position is a
+    /// different block and gets a fresh id, as does every appended one.
+    ///
+    /// This is what makes describing a whole window one write: the version
+    /// bumps at most once, and no intermediate state is ever readable.
+    pub(crate) fn set_blocks(&mut self, new: Vec<Block>) -> bool {
+        let mut changed = self.blocks.len() != new.len();
+        let mut next = Vec::with_capacity(new.len());
+        for (i, mut block) in new.into_iter().enumerate() {
+            if self.blocks.get(i).is_some_and(|old| same_kind(old, &block)) {
+                block.set_id(self.blocks[i].id().to_string());
+                changed |= self.blocks[i] != block;
+            } else {
+                block.set_id(self.alloc_block_id());
+                changed = true;
+            }
+            next.push(block);
+        }
+        if changed {
+            self.blocks = next;
+            self.version += 1;
+        }
+        changed
+    }
+
     /// Remove every block. Block ids are still never reused (the sequence
     /// counter is not reset). Returns whether anything changed.
     pub(crate) fn clear_blocks(&mut self) -> bool {
-        if self.blocks.is_empty() {
-            return false;
-        }
-        self.blocks.clear();
-        self.version += 1;
-        true
+        self.set_blocks(Vec::new())
     }
 
     /// Remove every action. Returns whether anything changed.
@@ -556,5 +588,75 @@ impl AppState {
             operable_window_ids: self.operable(),
             windows: self.windows.iter().map(|(id, w)| w.to_out(id)).collect(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn window() -> WindowState {
+        WindowState::new("W".into(), false, None)
+    }
+
+    fn ids(w: &WindowState) -> Vec<&str> {
+        w.blocks.iter().map(|b| b.id()).collect()
+    }
+
+    #[test]
+    fn a_changed_block_keeps_its_id() {
+        let mut w = window();
+        w.set_blocks(vec![Block::text("a"), Block::notice(Severity::Info, "n")]);
+        assert_eq!(ids(&w), ["b1", "b2"]);
+
+        // Same kinds in the same places: the same two logical blocks. An agent
+        // that referenced b1 still means this block after the content moved.
+        assert!(w.set_blocks(vec![Block::text("b"), Block::notice(Severity::Info, "n"),]));
+        assert_eq!(ids(&w), ["b1", "b2"]);
+    }
+
+    #[test]
+    fn an_equal_description_changes_nothing() {
+        let mut w = window();
+        w.set_blocks(vec![Block::text("a")]);
+        let steady = w.version;
+        assert!(!w.set_blocks(vec![Block::text("a")]));
+        assert_eq!(w.version, steady);
+    }
+
+    #[test]
+    fn a_different_kind_in_a_slot_is_a_different_block() {
+        let mut w = window();
+        w.set_blocks(vec![Block::text("a")]);
+        assert!(w.set_blocks(vec![Block::notice(Severity::Error, "boom")]));
+        // Ids are never reused, so the notice cannot be mistaken for the text
+        // that used to sit there.
+        assert_eq!(ids(&w), ["b2"]);
+    }
+
+    #[test]
+    fn blocks_are_appended_and_truncated() {
+        let mut w = window();
+        w.set_blocks(vec![Block::text("a")]);
+        assert!(w.set_blocks(vec![Block::text("a"), Block::text("b")]));
+        assert_eq!(ids(&w), ["b1", "b2"]);
+        assert!(w.set_blocks(vec![Block::text("a")]));
+        assert_eq!(ids(&w), ["b1"]);
+        assert!(w.set_blocks(Vec::new()));
+        assert!(w.blocks.is_empty());
+    }
+
+    #[test]
+    fn a_whole_window_costs_one_version_bump() {
+        let mut w = window();
+        let before = w.version;
+        w.set_blocks(vec![
+            Block::fields([("A", 1), ("B", 2)]),
+            Block::text("t"),
+            Block::notice(Severity::Info, "n"),
+        ]);
+        // Three blocks, one bump — that is the whole point of describing a
+        // window instead of patching it.
+        assert_eq!(w.version, before + 1);
     }
 }
