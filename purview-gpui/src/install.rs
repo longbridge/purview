@@ -28,7 +28,7 @@ type Posted = Box<dyn FnOnce(&mut App) + Send>;
 /// the same split the core crate makes.
 #[derive(Default)]
 pub struct Bridge {
-    instructions: Option<String>,
+    instructions: Vec<String>,
 }
 
 impl Bridge {
@@ -40,11 +40,7 @@ impl Bridge {
     /// Append to the MCP `instructions` (mirrors
     /// [`GuiBridgeBuilder::instructions_append`](purview::GuiBridgeBuilder::instructions_append)).
     pub fn instructions_append(mut self, extra: impl Into<String>) -> Self {
-        let extra = extra.into();
-        self.instructions = Some(match self.instructions.take() {
-            Some(s) => format!("{s}\n\n{extra}"),
-            None => extra,
-        });
+        self.instructions.push(extra.into());
         self
     }
 
@@ -82,7 +78,7 @@ impl Bridge {
 /// It exists so that HTTP-only settings do not sit on a builder a stdio app
 /// also uses: a token is meaningless without a header to carry it.
 pub struct HttpBridge {
-    instructions: Option<String>,
+    instructions: Vec<String>,
     token: Option<String>,
 }
 
@@ -115,11 +111,9 @@ impl HttpBridge {
         if let Some(token) = self.token {
             http = http.token(token);
         }
-        let bound = http.bind(addr)?;
         Ok(BoundBridge {
-            local_addr: bound.local_addr(),
             app,
-            bound,
+            bound: http.bind(addr)?,
             rx,
         })
     }
@@ -134,7 +128,6 @@ pub struct BoundBridge {
     app: AppHandle<App>,
     bound: BoundHttp<App>,
     rx: UnboundedReceiver<Posted>,
-    local_addr: SocketAddr,
 }
 
 impl BoundBridge {
@@ -146,7 +139,7 @@ impl BoundBridge {
     /// [`PurviewAppExt::purview_addr`](crate::PurviewAppExt::purview_addr) it
     /// is no `Option`: here the transport is known.
     pub fn local_addr(&self) -> SocketAddr {
-        self.local_addr
+        self.bound.local_addr()
     }
 
     /// The [`AppHandle`], before the server starts.
@@ -166,13 +159,9 @@ impl BoundBridge {
     ///
     /// Infallible: the bind already happened.
     pub fn install(self, cx: &mut App) -> AppHandle<App> {
-        let BoundBridge {
-            app,
-            bound,
-            rx,
-            local_addr,
-        } = self;
-        install(cx, app, bound.spawn(), Some(local_addr), rx)
+        let addr = self.local_addr();
+        let BoundBridge { app, bound, rx } = self;
+        install(cx, app, bound.spawn(), Some(addr), rx)
     }
 }
 
@@ -182,17 +171,14 @@ impl BoundBridge {
 /// `FnOnce(&mut App)` over that `Send` channel; [`install`] drains it on the
 /// main thread. `AsyncApp` is `!Send`, so a `Send` channel is the necessary
 /// bridge.
-fn build(
-    instructions: Option<String>,
-) -> (GuiBridge<App>, AppHandle<App>, UnboundedReceiver<Posted>) {
+fn build(instructions: Vec<String>) -> (GuiBridge<App>, AppHandle<App>, UnboundedReceiver<Posted>) {
     let (tx, rx) = unbounded_channel::<Posted>();
-    let builder = GuiBridge::builder(move |task: Posted| {
+    let mut builder = GuiBridge::builder(move |task: Posted| {
         let _ = tx.send(task);
     });
-    let builder = match instructions {
-        Some(s) => builder.instructions_append(s),
-        None => builder,
-    };
+    for extra in instructions {
+        builder = builder.instructions_append(extra);
+    }
     let (bridge, app) = builder.build();
     (bridge, app, rx)
 }

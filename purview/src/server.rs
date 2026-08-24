@@ -16,7 +16,7 @@ use rmcp::{
 use serde_json::{Map, Value};
 
 use crate::{
-    action::Annotations,
+    action::ActionSpec,
     error::ActionError,
     handle::{Core, OPENED},
     macros::clone_by_field,
@@ -134,23 +134,23 @@ impl<Cx> GuiBridgeServer<Cx> {
     }
 }
 
-fn make_tool(
-    win_id: &str,
-    name: &str,
-    title: &str,
-    description: Option<&str>,
-    input_schema: Arc<Map<String, Value>>,
-    output_schema: Arc<Map<String, Value>>,
-    ann: &Annotations,
-) -> Tool {
-    let full_name = format!("{win_id}__{name}");
-    let mut tool = Tool::new(
-        full_name,
-        description.unwrap_or(title).to_string(),
+/// Describe one registered action as an MCP tool named `{winId}__{action}`.
+fn make_tool(win_id: &str, name: &str, spec: &ActionSpec) -> Tool {
+    let ActionSpec {
+        title,
+        description,
+        annotations: ann,
         input_schema,
+        output_schema,
+        ..
+    } = spec;
+    let mut tool = Tool::new(
+        format!("{win_id}__{name}"),
+        description.clone().unwrap_or_else(|| title.clone()),
+        input_schema.clone(),
     );
-    tool = tool.with_title(title.to_string());
-    tool = tool.with_raw_output_schema(output_schema);
+    tool = tool.with_title(title.clone());
+    tool = tool.with_raw_output_schema(output_schema.clone());
     if !ann.is_empty() {
         let mut a = ToolAnnotations::new();
         if let Some(b) = ann.read_only {
@@ -259,15 +259,7 @@ where
                 if !action.available {
                     continue;
                 }
-                tools.push(make_tool(
-                    win_id,
-                    name,
-                    &action.title,
-                    action.description.as_deref(),
-                    action.input_schema.clone(),
-                    action.output_schema.clone(),
-                    &action.annotations,
-                ));
+                tools.push(make_tool(win_id, name, action));
             }
         }
         Ok(ListToolsResult::with_all_items(tools))
@@ -324,6 +316,17 @@ mod tests {
         let caps = server_for(&app).get_info().capabilities;
         assert_eq!(caps.tools.and_then(|t| t.list_changed), Some(true));
         assert_eq!(caps.resources.and_then(|r| r.subscribe), Some(true));
+    }
+
+    #[tokio::test]
+    async fn instructions_append_keeps_every_call() {
+        let (_bridge, app) = GuiBridge::headless()
+            .instructions_append("first thing")
+            .instructions_append("second thing")
+            .build();
+        let instructions = server_for(&app).get_info().instructions.unwrap_or_default();
+        assert!(instructions.contains("first thing"));
+        assert!(instructions.contains("second thing"));
     }
 
     #[tokio::test]

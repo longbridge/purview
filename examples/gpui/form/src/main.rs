@@ -170,11 +170,26 @@ impl Form {
         self.fields.set("Amount", format!("${}", self.amount(cx)));
         self.fields.set("Account", self.account(cx).as_ref());
 
+        let (severity, text) = self.status(cx);
+        self.notice.set(severity, text);
+    }
+
+    /// The form's one conclusion about itself. The `notice` block and the
+    /// on-screen `Alert` both render *this*, so the agent and the person are
+    /// never told different things — including "blocked", which is exactly the
+    /// state in which this window's tools have left `tools/list`.
+    fn status(&self, cx: &App) -> (Severity, String) {
+        if self.modal.is_some() {
+            return (
+                Severity::Info,
+                "Confirmation open — this window is not operable".into(),
+            );
+        }
         let problems = self.problems(cx);
         if problems.is_empty() {
-            self.notice.set(Severity::Success, "Ready to submit");
+            (Severity::Success, "Ready to submit".into())
         } else {
-            self.notice.set(Severity::Error, joined(&problems));
+            (Severity::Error, joined(&problems))
         }
     }
 
@@ -208,22 +223,16 @@ impl Form {
         amount: Option<i64>,
         account: Option<String>,
     ) {
-        let (r, a, ac) = (
-            self.recipient.clone(),
-            self.amount.clone(),
-            self.account.clone(),
-        );
+        let writes = [
+            (self.recipient.clone(), recipient),
+            (self.amount.clone(), amount.map(|a| a.to_string())),
+            (self.account.clone(), account),
+        ];
         self.with_window(cx, move |window, cx| {
-            if let Some(value) = recipient {
-                r.update(cx, |state, cx| state.set_value(value, window, cx));
-            }
-            if let Some(value) = amount {
-                a.update(cx, |state, cx| {
-                    state.set_value(value.to_string(), window, cx)
-                });
-            }
-            if let Some(value) = account {
-                ac.update(cx, |state, cx| state.set_value(value, window, cx));
+            for (input, value) in writes {
+                if let Some(value) = value {
+                    input.update(cx, |state, cx| state.set_value(value, window, cx));
+                }
             }
         });
     }
@@ -234,11 +243,6 @@ impl Form {
     fn complete(&mut self, cx: &mut Context<Self>) {
         self.close_confirmation(cx);
         self.set_fields(cx, Some(String::new()), Some(0), Some(String::new()));
-    }
-
-    /// Dismiss the confirmation, leaving the form as it was.
-    fn dismiss(&mut self, cx: &mut Context<Self>) {
-        self.close_confirmation(cx);
     }
 
     /// Retire *both* halves of the confirmation: the projected modal (which
@@ -285,7 +289,6 @@ fn joined(problems: &[(&'static str, &'static str)]) -> String {
 impl Render for Form {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let blocked = self.modal.is_some();
-        let problems = self.problems(cx);
 
         v_flex()
             .gap_4()
@@ -314,15 +317,11 @@ impl Render for Form {
                             .child(Input::new(&self.account)),
                     ),
             )
-            // The same conclusion the `notice` block carries, on screen. While a
-            // confirmation is up it says so, because that is what the agent is
-            // being told as well.
-            .child(if blocked {
-                Alert::info("state", "Confirmation open — this window is not operable")
-            } else if problems.is_empty() {
-                Alert::success("state", "Ready to submit")
-            } else {
-                Alert::error("state", joined(&problems))
+            // Literally the same conclusion the `notice` block carries.
+            .child(match self.status(cx) {
+                (Severity::Success, text) => Alert::success("state", text),
+                (Severity::Error, text) => Alert::error("state", text),
+                (_, text) => Alert::info("state", text),
             })
             .child(
                 h_flex()
@@ -443,7 +442,7 @@ fn open_confirmation(form: &mut Form, cx: &mut Context<Form>) {
         .add("cancel", "Cancel")
         .description("Dismiss the confirmation, leaving the form untouched.")
         .on(on_entity(&entity, |this, cx| {
-            this.dismiss(cx);
+            this.close_confirmation(cx);
             Ok::<_, ActionError>(Outcome::message("cancelled"))
         }));
 
@@ -471,7 +470,7 @@ fn open_confirmation(form: &mut Form, cx: &mut Context<Form>) {
                     false
                 })
                 .on_cancel(move |_, _, cx| {
-                    cancel.update(cx, |form, cx| form.dismiss(cx));
+                    cancel.update(cx, |form, cx| form.close_confirmation(cx));
                     false
                 })
         })

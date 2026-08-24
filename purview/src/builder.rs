@@ -502,8 +502,16 @@ pub struct GuiBridgeBuilder<Cx = ()> {
 
 impl<Cx> GuiBridgeBuilder<Cx> {
     /// Append application-specific text after the recommended instructions.
+    ///
+    /// Calling it more than once appends each time, blank-line separated — the
+    /// name is meant literally, so a second call cannot silently discard the
+    /// first.
     pub fn instructions_append(mut self, extra: impl Into<String>) -> Self {
-        self.instructions_extra = Some(extra.into());
+        let extra = extra.into();
+        self.instructions_extra = Some(match self.instructions_extra.take() {
+            Some(existing) => format!("{existing}\n\n{extra}"),
+            None => extra,
+        });
         self
     }
 

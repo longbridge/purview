@@ -76,18 +76,10 @@ pub struct ActionError {
 }
 
 impl ActionError {
-    /// Single-field validation failure (§7.3).
+    /// Single-field validation failure (§7.3) — [`validation`](Self::validation)
+    /// with one pair, so both report a problem the same way.
     pub fn field(field: impl Into<String>, error: impl Into<String>) -> Self {
-        let f = FieldError {
-            field: field.into(),
-            error: error.into(),
-        };
-        ActionError {
-            code: ErrorCode::ValidationFailed,
-            message: "input validation failed".into(),
-            current_version: None,
-            fields: vec![f],
-        }
+        Self::validation([(field.into(), error.into())])
     }
 
     /// Multi-field validation failure (§7.3).
@@ -106,7 +98,11 @@ impl ActionError {
             .collect();
         ActionError {
             code: ErrorCode::ValidationFailed,
-            message: format!("submission rejected: {} field(s) invalid", fields.len()),
+            message: format!(
+                "input validation failed: {} field{} invalid",
+                fields.len(),
+                if fields.len() == 1 { "" } else { "s" }
+            ),
             current_version: None,
             fields,
         }
@@ -114,7 +110,7 @@ impl ActionError {
 
     /// The target window is blocked by a modal.
     pub fn blocked_by_modal() -> Self {
-        Self::simple(
+        Self::custom(
             ErrorCode::BlockedByModal,
             "target window is blocked by a modal",
         )
@@ -122,7 +118,7 @@ impl ActionError {
 
     /// The window has been closed or does not exist.
     pub fn window_not_found() -> Self {
-        Self::simple(
+        Self::custom(
             ErrorCode::WindowNotFound,
             "window has been closed or does not exist",
         )
@@ -130,7 +126,7 @@ impl ActionError {
 
     /// The window-level action is currently unavailable.
     pub fn action_not_available() -> Self {
-        Self::simple(
+        Self::custom(
             ErrorCode::ActionNotAvailable,
             "window action is currently unavailable",
         )
@@ -138,7 +134,7 @@ impl ActionError {
 
     /// The operation timed out before landing.
     pub fn action_timeout() -> Self {
-        Self::simple(
+        Self::custom(
             ErrorCode::ActionTimeout,
             "operation timed out before landing",
         )
@@ -155,17 +151,9 @@ impl ActionError {
         }
     }
 
-    /// Custom error code plus message.
+    /// Custom error code plus message. The named constructors above are this
+    /// one with the protocol's wording filled in.
     pub fn custom(code: ErrorCode, message: impl Into<String>) -> Self {
-        ActionError {
-            code,
-            message: message.into(),
-            current_version: None,
-            fields: Vec::new(),
-        }
-    }
-
-    fn simple(code: ErrorCode, message: impl Into<String>) -> Self {
         ActionError {
             code,
             message: message.into(),
