@@ -333,14 +333,13 @@ impl<Cx> Window<Cx> {
         }
     }
 
-    /// Access this window's blocks: add new ones (each returns a typed handle
-    /// you keep to update it later) or clear them all. See [`Blocks`].
+    /// Access this window's blocks: add new ones, each returning a typed handle
+    /// you keep to update it later. See [`Blocks`].
     pub fn blocks(&self) -> Blocks<'_, Cx> {
         Blocks { win: self }
     }
 
-    /// Access this window's actions: register new ones or clear them all. See
-    /// [`Actions`].
+    /// Access this window's actions: register new ones. See [`Actions`].
     pub fn actions(&self) -> Actions<'_, Cx> {
         Actions { win: self }
     }
@@ -355,7 +354,8 @@ impl<Cx> Window<Cx> {
 
 /// A window's blocks, obtained from [`Window::blocks`]. A transient borrowing
 /// view: each method appends a block and returns its typed handle (keep it to
-/// update the block later); [`clear`](Self::clear) removes them all.
+/// update the block later). To replace the whole set at once, describe the
+/// window again with [`Window::set_projection`].
 pub struct Blocks<'a, Cx = ()> {
     win: &'a Window<Cx>,
 }
@@ -468,8 +468,7 @@ impl<Cx> Blocks<'_, Cx> {
 }
 
 /// A window's actions, obtained from [`Window::actions`]. A transient borrowing
-/// view: [`add`](Self::add) registers one (finish with [`ActionBuilder::on`]);
-/// [`clear`](Self::clear) removes them all.
+/// view: [`add`](Self::add) registers one (finish with [`ActionBuilder::on`]).
 pub struct Actions<'a, Cx = ()> {
     win: &'a Window<Cx>,
 }
@@ -770,10 +769,9 @@ block_handle! {
 impl<Cx> TableHandle<Cx> {
     /// Replace every row at once (the columns are kept).
     ///
-    /// Prefer this over [`clear_rows`](Self::clear_rows) plus a loop of
-    /// [`push_row`](Self::push_row) when mirroring a collection: it takes the
-    /// state lock once and bumps `version` once, so no reader can observe the
-    /// table between the clear and its refill.
+    /// Mirroring a collection is one call: it takes the state lock once and
+    /// bumps `version` once, so no reader can ever observe the table
+    /// half-refilled.
     ///
     /// # Examples
     ///
@@ -802,9 +800,9 @@ impl<Cx> TableHandle<Cx> {
     /// Set the truncation window (§9): the rows shown start at `offset`, out of
     /// `total` rows overall.
     ///
-    /// Note: a later [`push_row`](Self::push_row) does *not* adjust `total` —
-    /// on a truncated table, keep `total` correct by calling this again
-    /// after the underlying row count changes.
+    /// Note: [`set_rows`](Self::set_rows) does *not* adjust `total` — on a
+    /// truncated table, keep `total` correct by calling this again after the
+    /// underlying row count changes.
     pub fn set_truncation(&self, offset: u64, total: u64) {
         self.0
             .mutate(move |w, id| w.set_table_truncation(id, offset, total));
@@ -820,10 +818,9 @@ block_handle! {
 impl<Cx> ListHandle<Cx> {
     /// Replace every item at once.
     ///
-    /// Prefer this over [`clear_items`](Self::clear_items) plus a loop of
-    /// [`push`](Self::push) when mirroring a collection: it takes the state
-    /// lock once and bumps `version` once, so no reader can observe the list
-    /// between the clear and its refill.
+    /// Mirroring a collection is one call: it takes the state lock once and
+    /// bumps `version` once, so no reader can ever observe the list
+    /// half-refilled.
     pub fn set_all<I, T>(&self, items: I)
     where
         I: IntoIterator<Item = T>,
@@ -836,7 +833,7 @@ impl<Cx> ListHandle<Cx> {
     /// Set the truncation window (§9): the items shown start at `offset`, out
     /// of `total` items overall.
     ///
-    /// Note: a later [`push`](Self::push) does *not* adjust `total` — on a
+    /// Note: [`set_all`](Self::set_all) does *not* adjust `total` — on a
     /// truncated list, keep `total` correct by calling this again after the
     /// underlying item count changes.
     pub fn set_truncation(&self, offset: u64, total: u64) {

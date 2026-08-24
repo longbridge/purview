@@ -16,7 +16,7 @@
 //! - **Read side (GUI → library).** [`AppHandle::open`] returns a [`Window`];
 //!   fill its initial content via [`Window::blocks`] ([`Blocks::fields`],
 //!   [`Blocks::table`], …), then keep it current through the typed handles they
-//!   return ([`FieldsHandle::set`], [`TableHandle::push_row`], …) and
+//!   return ([`FieldsHandle::set`], [`TableHandle::set_rows`], …) and
 //!   [`Window::set_summary`] from your UI's change events. **This is the only
 //!   place blocks change.**
 //! - **Write side (agent → GUI).** Each window-level action becomes an MCP tool

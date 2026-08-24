@@ -25,8 +25,10 @@
 //! from an action with no per-action boilerplate), a [`PurviewAppExt`]
 //! extension (`cx.purview()` to reach the [`PvApp`] from any view), and
 //! [`PvApp`] / [`PvWindow`] newtypes that fix `Cx = gpui::App` and leave a gpui
-//! app one way to describe a window — see [`window`] for why they wrap rather
-//! than alias.
+//! app one way to describe a window: they wrap rather than alias because
+//! `Window::blocks` is an inherent method, so an alias would leave the
+//! imperative layer callable however carefully its handles were hidden. It
+//! stays reachable through [`PvWindow::into_core`] for anyone who means it.
 //!
 //! # gpui version alignment
 //!
